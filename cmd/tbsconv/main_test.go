@@ -129,6 +129,47 @@ func TestToEntryIssuer(t *testing.T) {
 	}
 }
 
+func TestToEntryCertificateFraming(t *testing.T) {
+	cert := testCertificate(t)
+	body := cryptobyte.String(contentsOctets(t, cert.Raw))
+	var tbs, algorithm, signature cryptobyte.String
+	if !body.ReadASN1Element(&tbs, cbasn1.SEQUENCE) ||
+		!body.ReadASN1Element(&algorithm, cbasn1.SEQUENCE) ||
+		!body.ReadASN1Element(&signature, cbasn1.BIT_STRING) || !body.Empty() {
+		t.Fatal("cannot read test Certificate fields")
+	}
+	sequence := func(fields ...[]byte) []byte {
+		var b cryptobyte.Builder
+		b.AddASN1(cbasn1.SEQUENCE, func(b *cryptobyte.Builder) {
+			for _, field := range fields {
+				b.AddBytes(field)
+			}
+		})
+		return b.BytesOrPanic()
+	}
+	trailing := append(bytes.Clone(cert.Raw), 0)
+	for name, input := range map[string][]byte{
+		"trailing DER byte":         trailing,
+		"concatenated Certificates": append(bytes.Clone(cert.Raw), cert.Raw...),
+		"trailing DER in PEM":       pemEncode("CERTIFICATE", trailing),
+		"missing algorithm":         sequence(tbs, signature),
+		"missing signature":         sequence(tbs, algorithm),
+		"wrong algorithm tag":       sequence(tbs, []byte{0x05, 0x00}, signature),
+		"wrong signature tag":       sequence(tbs, algorithm, []byte{0x05, 0x00}),
+		"truncated signature":       sequence(tbs, algorithm, []byte{0x03, 0x02, 0x00}),
+		"extra Certificate field":   sequence(tbs, algorithm, signature, []byte{0x05, 0x00}),
+	} {
+		for _, args := range [][]string{{"toentry"}, {"toentry", "-issuer", "32473.1"}} {
+			t.Run(name+"/"+strings.Join(args, " "), func(t *testing.T) {
+				out, stderr, status := runTool(input, args...)
+				if status != 1 || len(out) != 0 || !strings.Contains(stderr, "malformed Certificate") {
+					t.Errorf("exit status %d, output %x, stderr %q; want status 1 and malformed Certificate", status, out, stderr)
+				}
+			})
+		}
+	}
+}
+
 func TestFromEntry(t *testing.T) {
 	cert := testCertificate(t)
 	entry, err := tbsconv.ToTBSCertificateLogEntry(cert.RawTBSCertificate)
@@ -219,6 +260,7 @@ func TestErrors(t *testing.T) {
 		"malformed PEM":               {testCase{[]byte("-----BEGIN CERTIFICATE-----\n!!!\n"), []string{"toentry"}}, "standard input: malformed PEM"},
 		"empty input":                 {testCase{nil, []string{"toentry"}}, "malformed TBSCertificate"},
 		"log entry to toentry":        {testCase{entry, []string{"toentry"}}, "malformed TBSCertificate"},
+		"TBSCertificate trailing DER": {testCase{append(bytes.Clone(cert.RawTBSCertificate), 0), []string{"toentry"}}, "malformed TBSCertificate"},
 		"empty log entry":             {testCase{[]byte{0x30, 0x00}, []string{"fromentry"}}, "malformed TBSCertificateLogEntry"},
 		"Certificate to fromentry":    {testCase{cert.Raw, []string{"fromentry"}}, "malformed TBSCertificateLogEntry"},
 		"TBSCertificate to fromentry": {testCase{cert.RawTBSCertificate, []string{"fromentry"}}, "malformed TBSCertificateLogEntry"},

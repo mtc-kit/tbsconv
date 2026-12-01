@@ -70,10 +70,12 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	var pemType string
 	switch args[0] {
 	case "toentry":
-		if *issuer == "" {
-			out, err = tbsconv.ToTBSCertificateLogEntry(tbsCertificate(in))
-		} else {
-			out, err = tbsconv.ToTBSCertificateLogEntryWithIssuer(tbsCertificate(in), *issuer)
+		if in, err = tbsCertificate(in); err == nil {
+			if *issuer == "" {
+				out, err = tbsconv.ToTBSCertificateLogEntry(in)
+			} else {
+				out, err = tbsconv.ToTBSCertificateLogEntryWithIssuer(in, *issuer)
+			}
 		}
 		pemType = "TBS CERTIFICATE LOG ENTRY"
 	case "fromentry":
@@ -120,16 +122,21 @@ func readInput(name string, stdin io.Reader) ([]byte, error) {
 	return data, nil
 }
 
-// tbsCertificate returns the tbsCertificate field of der if it is a
-// Certificate, and der otherwise.
-func tbsCertificate(der []byte) []byte {
+// tbsCertificate returns the tbsCertificate field of a Certificate, or der
+// itself if it is not a Certificate.
+func tbsCertificate(der []byte) ([]byte, error) {
 	// A TBSCertificate starts with a [0] or an INTEGER, never a SEQUENCE.
 	s := cryptobyte.String(der)
 	var body, tbs cryptobyte.String
-	if s.ReadASN1(&body, cbasn1.SEQUENCE) && body.ReadASN1Element(&tbs, cbasn1.SEQUENCE) {
-		return tbs
+	if !s.ReadASN1(&body, cbasn1.SEQUENCE) || !body.PeekASN1Tag(cbasn1.SEQUENCE) {
+		return der, nil
 	}
-	return der
+	if !s.Empty() || !body.ReadASN1Element(&tbs, cbasn1.SEQUENCE) ||
+		!body.SkipASN1(cbasn1.SEQUENCE) || !body.SkipASN1(cbasn1.BIT_STRING) ||
+		!body.Empty() {
+		return nil, fmt.Errorf("tbsconv: malformed Certificate")
+	}
+	return tbs, nil
 }
 
 // logEntry adds the outer SEQUENCE tag and length to data if it holds only
