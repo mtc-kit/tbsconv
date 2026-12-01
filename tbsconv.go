@@ -113,8 +113,9 @@ func ToTBSCertificateLogEntryWithIssuer(tbsCertificate []byte, trustAnchorID str
 func toTBSCertificateLogEntry(tbsCertificate, issuer []byte) ([]byte, error) {
 	input := cryptobyte.String(tbsCertificate)
 	var body, version, validity, subject, spki cryptobyte.String
+	var versionNumber int
 	if !input.ReadASN1(&body, cbasn1.SEQUENCE) || !input.Empty() ||
-		!readVersion(&body, &version) ||
+		!readVersion(&body, &version, &versionNumber) ||
 		!body.SkipASN1(cbasn1.INTEGER) || // serialNumber
 		!body.SkipASN1(cbasn1.SEQUENCE) || // signature
 		!body.SkipASN1(cbasn1.SEQUENCE) || // issuer
@@ -123,7 +124,7 @@ func toTBSCertificateLogEntry(tbsCertificate, issuer []byte) ([]byte, error) {
 		!body.ReadASN1Element(&spki, cbasn1.SEQUENCE) {
 		return nil, errMalformedTBSCertificate
 	}
-	trailer, ok := readTrailer(&body)
+	trailer, ok := readTrailer(&body, versionNumber)
 	if !ok {
 		return nil, errMalformedTBSCertificate
 	}
@@ -159,8 +160,9 @@ func toTBSCertificateLogEntry(tbsCertificate, issuer []byte) ([]byte, error) {
 func ToTBSCertificate(logEntry []byte) ([]byte, error) {
 	input := cryptobyte.String(logEntry)
 	var body, version, validity, subject cryptobyte.String
+	var versionNumber int
 	if !input.ReadASN1(&body, cbasn1.SEQUENCE) || !input.Empty() ||
-		!readVersion(&body, &version) ||
+		!readVersion(&body, &version, &versionNumber) ||
 		!body.SkipASN1(cbasn1.SEQUENCE) || // issuer
 		!body.ReadASN1Element(&validity, cbasn1.SEQUENCE) ||
 		!body.ReadASN1Element(&subject, cbasn1.SEQUENCE) ||
@@ -168,7 +170,7 @@ func ToTBSCertificate(logEntry []byte) ([]byte, error) {
 		!body.SkipASN1(cbasn1.OCTET_STRING) { // subjectPublicKeyInfoHash
 		return nil, errMalformedLogEntry
 	}
-	trailer, ok := readTrailer(&body)
+	trailer, ok := readTrailer(&body, versionNumber)
 	if !ok {
 		return nil, errMalformedLogEntry
 	}
@@ -248,28 +250,29 @@ func readOptionalElement(s, out *cryptobyte.String, tag cbasn1.Tag) bool {
 	return s.ReadASN1Element(out, tag)
 }
 
-func readVersion(s, out *cryptobyte.String) bool {
+func readVersion(s, out *cryptobyte.String, value *int) bool {
 	if !readOptionalElement(s, out, tagVersion) {
 		return false
 	}
 	if len(*out) == 0 {
+		*value = 0
 		return true
 	}
 	version := *out
 	var contents cryptobyte.String
-	var value int
 	return version.ReadASN1(&contents, tagVersion) &&
-		contents.ReadASN1Integer(&value) && contents.Empty() &&
-		(value == 1 || value == 2)
+		contents.ReadASN1Integer(value) && contents.Empty() &&
+		(*value == 1 || *value == 2)
 }
 
 // readTrailer consumes the issuerUniqueID, subjectUniqueID and extensions
 // fields, which end both structures, and returns their encoding.
-func readTrailer(s *cryptobyte.String) ([]byte, bool) {
+func readTrailer(s *cryptobyte.String, version int) ([]byte, bool) {
 	trailer := *s
 	for _, tag := range []cbasn1.Tag{tagIssuerUniqueID, tagSubjectUniqueID, tagExtensions} {
 		var element cryptobyte.String
-		if !readOptionalElement(s, &element, tag) {
+		if !readOptionalElement(s, &element, tag) ||
+			len(element) > 0 && (version == 0 || version == 1 && tag == tagExtensions) {
 			return nil, false
 		}
 	}
