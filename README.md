@@ -97,7 +97,7 @@ when you move data between the two.
 | `issuer`               | `issuer`                    | CA ID name (dummy by default)   | dummy BR-compliant CA name        |
 | `validity`             | `validity`                  | copied                          | copied                            |
 | `subject`              | `subject`                   | copied                          | copied                            |
-| `subjectPublicKeyInfo` | `subjectPublicKeyAlgorithm` | SPKI `algorithm`                | dummy P-256 SPKI                  |
+| `subjectPublicKeyInfo` | `subjectPublicKeyAlgorithm` | SPKI `algorithm`                | dummy RSA or P-256 SPKI           |
 |                        | `subjectPublicKeyInfoHash`  | SHA-256 of the DER SPKI         | (discarded)                       |
 | `issuerUniqueID`       | `issuerUniqueID`            | copied                          | copied                            |
 | `subjectUniqueID`      | `subjectUniqueID`           | copied                          | copied                            |
@@ -122,9 +122,13 @@ The library copies fields byte for byte, so it never re-encodes them.
   `XX` is the ISO 3166-1 user-assigned code. `countryName` is a
   `PrintableString` and the other attributes are `UTF8String`s.
 * **Subject public key in a `TBSCertificate`.** A log entry carries only a hash
-  of the key, so the library uses a P-256 `id-ecPublicKey` key, which works with
-  classic certificate linters. The key is the curve's base point, whose private
-  key is 1, so it is clearly not a real key. The original
+  of the key, so the library uses a dummy key that works with classic
+  certificate linters. If the log entry's `subjectPublicKeyAlgorithm` is
+  `rsaEncryption` or `id-RSASSA-PSS`, the key is a 2048-bit `rsaEncryption` key
+  with exponent 65537. Otherwise, it is a P-256 `id-ecPublicKey` key. Both keys were
+  generated randomly for this library and their private keys were discarded,
+  so they pass linters that check for weak or compromised keys, such as those
+  integrated by [pkimetal](https://github.com/pkimetal/pkimetal). The original
   `subjectPublicKeyAlgorithm` is not preserved.
 * **Serial number in a `TBSCertificate`.** The serial number is a positive
   16-octet integer taken from the SHA-256 hash of the log entry. As a result,

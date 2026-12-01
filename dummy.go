@@ -1,9 +1,8 @@
 package tbsconv
 
 import (
-	"crypto/ecdh"
-	"crypto/x509"
 	"encoding/asn1"
+	"encoding/base64"
 
 	"golang.org/x/crypto/cryptobyte"
 	cbasn1 "golang.org/x/crypto/cryptobyte/asn1"
@@ -14,14 +13,45 @@ var (
 	oidOrganizationName = asn1.ObjectIdentifier{2, 5, 4, 10}
 	oidCommonName       = asn1.ObjectIdentifier{2, 5, 4, 3}
 	oidECDSAWithSHA256  = asn1.ObjectIdentifier{1, 2, 840, 10045, 4, 3, 2}
+	oidRSAEncryption    = asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 1, 1}
+	oidRSASSAPSS        = asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 1, 10}
 )
 
 var (
-	dummyLogEntryIssuer       = buildDummyLogEntryIssuer()
-	dummyTBSCertificateIssuer = buildDummyTBSCertificateIssuer()
-	dummySignatureAlgorithm   = buildDummySignatureAlgorithm()
-	dummySubjectPublicKeyInfo = buildDummySubjectPublicKeyInfo()
+	dummyLogEntryIssuer            = buildDummyLogEntryIssuer()
+	dummyTBSCertificateIssuer      = buildDummyTBSCertificateIssuer()
+	dummySignatureAlgorithm        = buildDummySignatureAlgorithm()
+	dummyECDSASubjectPublicKeyInfo = mustDecodeBase64(dummyECDSASubjectPublicKeyInfoBase64)
+	dummyRSASubjectPublicKeyInfo   = mustDecodeBase64(dummyRSASubjectPublicKeyInfoBase64)
 )
+
+// The dummy subject public keys were generated randomly for this package,
+// and their private keys were discarded at once. Unlike a key with a
+// well-known or trivially small private key, they do not trip linters that
+// check for weak or compromised keys, yet no one can sign with them.
+const (
+	// A P-256 id-ecPublicKey SubjectPublicKeyInfo.
+	dummyECDSASubjectPublicKeyInfoBase64 = "" +
+		"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEHqsIE/BBTLF3zRosM/oq9kT7pWMW" +
+		"wuVIsRXuWgCf8Rde6t6GVZjirAGk2VUEdF4+m950GKaykH0nE2XL3rf/BA=="
+	// A 2048-bit rsaEncryption SubjectPublicKeyInfo with exponent 65537.
+	dummyRSASubjectPublicKeyInfoBase64 = "" +
+		"MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAztpKWtpo+qjfTw1pn1zy" +
+		"UOwzRcpe3I65nZDCmtMxxn7LM/jvg4zLdBBLUQtV5CL074VclT8x7QLgExVtcFwn" +
+		"DJrLgRkmAnHSzFzLOyGYQQajv2Seoy5TBUYDfKR9nJ9NieRk/tbnkickeFmZEGid" +
+		"3DTDXyu1wRemf6Yb0yU3POY7UYqvD8DcpU/APWKPEQqGFX0XZCbz5q8eTxglrhHl" +
+		"DjpU83dqzcGmpXKG2B3sJK56e9DxOeBB4j5MU+av4FbGBvT7gUTDdDvJgqgDIEOq" +
+		"ykDOEr/FoKzlnHjUQBB8o9YaO/PGYHm8maTqGSPaCAoR2mpSn2C9Hm0IojVCeFbr" +
+		"lQIDAQAB"
+)
+
+func mustDecodeBase64(s string) []byte {
+	b, err := base64.StdEncoding.DecodeString(s)
+	if err != nil {
+		panic(err)
+	}
+	return b
+}
 
 // buildDummyLogEntryIssuer returns the CA ID name (draft-ietf-plants-merkle-tree-certs,
 // "Certification Authority Identifiers") for trust anchor ID 32473.1.
@@ -74,19 +104,17 @@ func buildDummySignatureAlgorithm() []byte {
 	return b.BytesOrPanic()
 }
 
-// buildDummySubjectPublicKeyInfo returns a P-256 SubjectPublicKeyInfo holding
-// the curve's base point, i.e. the public key for private key 1, which makes
-// it obvious that the key is not a real one.
-func buildDummySubjectPublicKeyInfo() []byte {
-	privateKey := make([]byte, 32)
-	privateKey[31] = 1
-	key, err := ecdh.P256().NewPrivateKey(privateKey)
-	if err != nil {
-		panic(err)
+// dummySubjectPublicKeyInfo returns the dummy SubjectPublicKeyInfo for a
+// TBSCertificate converted from a log entry whose subjectPublicKeyAlgorithm is
+// the DER AlgorithmIdentifier algorithm: the RSA key for rsaEncryption or
+// id-RSASSA-PSS, and the ECDSA key for anything else.
+func dummySubjectPublicKeyInfo(algorithm []byte) []byte {
+	s := cryptobyte.String(algorithm)
+	var body cryptobyte.String
+	var oid asn1.ObjectIdentifier
+	if s.ReadASN1(&body, cbasn1.SEQUENCE) && body.ReadASN1ObjectIdentifier(&oid) &&
+		(oid.Equal(oidRSAEncryption) || oid.Equal(oidRSASSAPSS)) {
+		return dummyRSASubjectPublicKeyInfo
 	}
-	spki, err := x509.MarshalPKIXPublicKey(key.PublicKey())
-	if err != nil {
-		panic(err)
-	}
-	return spki
+	return dummyECDSASubjectPublicKeyInfo
 }

@@ -38,8 +38,11 @@
 //     log entry, and the signature algorithm is ecdsa-with-SHA256.
 //   - subjectPublicKeyInfo is replaced by its algorithm and SHA-256 hash when
 //     converting to a TBSCertificateLogEntry. As the log entry only has the
-//     hash, converting to a TBSCertificate yields a dummy P-256 public key: the
-//     curve's base point, whose private key is 1.
+//     hash, converting to a TBSCertificate yields a dummy public key: a
+//     2048-bit RSA key if the subjectPublicKeyAlgorithm is rsaEncryption or
+//     id-RSASSA-PSS, or a P-256 key otherwise. Both keys were generated
+//     randomly and their private keys discarded, so they pass linters that
+//     check for weak or known keys.
 //   - issuer is replaced by a name that meets the rules of the target
 //     structure. A TBSCertificateLogEntry gets the CA ID name of a Merkle
 //     Tree CA: the one passed to [ToTBSCertificateLogEntryWithIssuer], or by
@@ -173,7 +176,7 @@ func toTBSCertificateLogEntry(tbsCertificate, issuer []byte) ([]byte, error) {
 // fields are copied unmodified.
 func ToTBSCertificate(logEntry []byte) ([]byte, error) {
 	input := cryptobyte.String(logEntry)
-	var body, version, validity, subject cryptobyte.String
+	var body, version, validity, subject, spkiAlgorithm cryptobyte.String
 	var versionNumber int
 	switch {
 	case !input.ReadASN1(&body, cbasn1.SEQUENCE):
@@ -188,7 +191,7 @@ func ToTBSCertificate(logEntry []byte) ([]byte, error) {
 		return nil, fmt.Errorf("%w: validity", errMalformedLogEntry)
 	case !body.ReadASN1Element(&subject, cbasn1.SEQUENCE):
 		return nil, fmt.Errorf("%w: subject", errMalformedLogEntry)
-	case !body.SkipASN1(cbasn1.SEQUENCE):
+	case !body.ReadASN1Element(&spkiAlgorithm, cbasn1.SEQUENCE):
 		return nil, fmt.Errorf("%w: subjectPublicKeyAlgorithm", errMalformedLogEntry)
 	case !body.SkipASN1(cbasn1.OCTET_STRING):
 		return nil, fmt.Errorf("%w: subjectPublicKeyInfoHash", errMalformedLogEntry)
@@ -213,7 +216,7 @@ func ToTBSCertificate(logEntry []byte) ([]byte, error) {
 		b.AddBytes(dummyTBSCertificateIssuer)
 		b.AddBytes(validity)
 		b.AddBytes(subject)
-		b.AddBytes(dummySubjectPublicKeyInfo)
+		b.AddBytes(dummySubjectPublicKeyInfo(spkiAlgorithm))
 		b.AddBytes(trailer)
 	})
 	return b.Bytes()
