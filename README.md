@@ -146,3 +146,7 @@ The library copies fields byte for byte, so it never re-encodes them.
   field. Field contents, such as extensions, are not validated. A CA that
   issues MTCs with this library must validate and lint its `TBSCertificate`s
   as it does today.
+
+Malformed input errors identify the field being read where possible. Because
+parsing is shallow and fields can have the same tag, the reported field may
+follow the actual error.

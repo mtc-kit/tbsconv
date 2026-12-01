@@ -10,6 +10,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/asn1"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"math/big"
 	"reflect"
@@ -571,6 +572,61 @@ func TestMalformedFields(t *testing.T) {
 		if _, err := ToTBSCertificate(input); err == nil {
 			t.Errorf("ToTBSCertificate(%s) succeeded, want error", name)
 		}
+	}
+}
+
+func TestParseErrorFields(t *testing.T) {
+	tbs, entry := testElements(t)
+	spki := elements(t, tbs[6])
+	withoutTBSVersion := elements(t, splice(tbs, 0))
+	withoutEntryVersion := elements(t, splice(entry, 0))
+	cases := []struct {
+		name    string
+		input   []byte
+		convert func([]byte) ([]byte, error)
+		wantErr error
+		context string
+	}{
+		{"tbs outer", nil, ToTBSCertificateLogEntry, errMalformedTBSCertificate, "outer SEQUENCE"},
+		{"tbs trailing", append(sequence(tbs...), 0), ToTBSCertificateLogEntry, errMalformedTBSCertificate, "trailing data"},
+		{"tbs version", splice(tbs, 0, []byte{0xa0, 0x00}), ToTBSCertificateLogEntry, errMalformedTBSCertificate, "version"},
+		{"serial", splice(tbs, 1, testNull), ToTBSCertificateLogEntry, errMalformedTBSCertificate, "serialNumber"},
+		{"signature", splice(tbs, 2, testNull), ToTBSCertificateLogEntry, errMalformedTBSCertificate, "signature"},
+		{"tbs issuer", splice(tbs, 3, testNull), ToTBSCertificateLogEntry, errMalformedTBSCertificate, "issuer"},
+		{"tbs validity", splice(tbs, 4, testNull), ToTBSCertificateLogEntry, errMalformedTBSCertificate, "validity"},
+		{"tbs subject", splice(tbs, 5, testNull), ToTBSCertificateLogEntry, errMalformedTBSCertificate, "subject"},
+		{"spki", splice(tbs, 6, testNull), ToTBSCertificateLogEntry, errMalformedTBSCertificate, "subjectPublicKeyInfo"},
+		{"spki algorithm", splice(tbs, 6, sequence(testNull, spki[1])), ToTBSCertificateLogEntry, errMalformedTBSCertificate, "subjectPublicKeyInfo.algorithm"},
+		{"spki key", splice(tbs, 6, sequence(spki[0], testNull)), ToTBSCertificateLogEntry, errMalformedTBSCertificate, "subjectPublicKeyInfo.subjectPublicKey"},
+		{"spki trailing", splice(tbs, 6, sequence(spki[0], spki[1], testNull)), ToTBSCertificateLogEntry, errMalformedTBSCertificate, "subjectPublicKeyInfo trailing data"},
+		{"tbs truncated ID", splice(tbs, 7, []byte{0x81, 0x05, 0x00}), ToTBSCertificateLogEntry, errMalformedTBSCertificate, "issuerUniqueID"},
+		{"tbs forbidden ID", splice(withoutTBSVersion, 6, testSubjectUniqueID), ToTBSCertificateLogEntry, errMalformedTBSCertificate, "subjectUniqueID not allowed in v1"},
+		{"tbs forbidden extensions", splice(tbs, 0), ToTBSCertificateLogEntry, errMalformedTBSCertificate, "extensions not allowed in v1"},
+		{"tbs out of order", splice(tbs, 7, testSubjectUniqueID, testIssuerUniqueID), ToTBSCertificateLogEntry, errMalformedTBSCertificate, "unexpected or out-of-order issuerUniqueID"},
+		{"tbs primitive extensions", splice(tbs, 7, append([]byte{0x83}, tbs[7][1:]...)), ToTBSCertificateLogEntry, errMalformedTBSCertificate, "malformed extensions tag"},
+		{"tbs unknown trailer", splice(tbs, 7, testNull), ToTBSCertificateLogEntry, errMalformedTBSCertificate, "unexpected trailing field"},
+		{"entry outer", nil, ToTBSCertificate, errMalformedLogEntry, "outer SEQUENCE"},
+		{"entry trailing", append(sequence(entry...), 0), ToTBSCertificate, errMalformedLogEntry, "trailing data"},
+		{"entry version", splice(entry, 0, []byte{0xa0, 0x00}), ToTBSCertificate, errMalformedLogEntry, "version"},
+		{"entry issuer", splice(entry, 1, testNull), ToTBSCertificate, errMalformedLogEntry, "issuer"},
+		{"entry validity", splice(entry, 2, testNull), ToTBSCertificate, errMalformedLogEntry, "validity"},
+		{"entry subject", splice(entry, 3, testNull), ToTBSCertificate, errMalformedLogEntry, "subject"},
+		{"entry algorithm", splice(entry, 4, testNull), ToTBSCertificate, errMalformedLogEntry, "subjectPublicKeyAlgorithm"},
+		{"entry hash", splice(entry, 5, testNull), ToTBSCertificate, errMalformedLogEntry, "subjectPublicKeyInfoHash"},
+		{"entry truncated ID", splice(entry, 6, []byte{0x82, 0x05, 0x00}), ToTBSCertificate, errMalformedLogEntry, "subjectUniqueID"},
+		{"entry forbidden ID", splice(withoutEntryVersion, 5, testIssuerUniqueID), ToTBSCertificate, errMalformedLogEntry, "issuerUniqueID not allowed in v1"},
+		{"entry forbidden extensions", splice(entry, 0, []byte{0xa0, 0x03, 0x02, 0x01, 0x01}), ToTBSCertificate, errMalformedLogEntry, "extensions not allowed in v2"},
+		{"entry duplicate extensions", splice(entry, 6, entry[6], entry[6]), ToTBSCertificate, errMalformedLogEntry, "unexpected or out-of-order extensions"},
+		{"entry constructed ID", splice(entry, 6, []byte{0xa1, 0x02, 0x00, 0x01}), ToTBSCertificate, errMalformedLogEntry, "malformed issuerUniqueID tag"},
+		{"entry unknown trailer", splice(entry, 6, testNull), ToTBSCertificate, errMalformedLogEntry, "unexpected trailing field"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := tc.convert(tc.input)
+			if !errors.Is(err, tc.wantErr) || err.Error() != tc.wantErr.Error()+": "+tc.context {
+				t.Errorf("error = %v, want %s: %s", err, tc.wantErr, tc.context)
+			}
+		})
 	}
 }
 

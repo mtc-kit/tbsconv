@@ -114,28 +114,42 @@ func toTBSCertificateLogEntry(tbsCertificate, issuer []byte) ([]byte, error) {
 	input := cryptobyte.String(tbsCertificate)
 	var body, version, validity, subject, spki cryptobyte.String
 	var versionNumber int
-	if !input.ReadASN1(&body, cbasn1.SEQUENCE) || !input.Empty() ||
-		!readVersion(&body, &version, &versionNumber) ||
-		!body.SkipASN1(cbasn1.INTEGER) || // serialNumber
-		!body.SkipASN1(cbasn1.SEQUENCE) || // signature
-		!body.SkipASN1(cbasn1.SEQUENCE) || // issuer
-		!body.ReadASN1Element(&validity, cbasn1.SEQUENCE) ||
-		!body.ReadASN1Element(&subject, cbasn1.SEQUENCE) ||
-		!body.ReadASN1Element(&spki, cbasn1.SEQUENCE) {
-		return nil, errMalformedTBSCertificate
+	switch {
+	case !input.ReadASN1(&body, cbasn1.SEQUENCE):
+		return nil, fmt.Errorf("%w: outer SEQUENCE", errMalformedTBSCertificate)
+	case !input.Empty():
+		return nil, fmt.Errorf("%w: trailing data", errMalformedTBSCertificate)
+	case !readVersion(&body, &version, &versionNumber):
+		return nil, fmt.Errorf("%w: version", errMalformedTBSCertificate)
+	case !body.SkipASN1(cbasn1.INTEGER):
+		return nil, fmt.Errorf("%w: serialNumber", errMalformedTBSCertificate)
+	case !body.SkipASN1(cbasn1.SEQUENCE):
+		return nil, fmt.Errorf("%w: signature", errMalformedTBSCertificate)
+	case !body.SkipASN1(cbasn1.SEQUENCE):
+		return nil, fmt.Errorf("%w: issuer", errMalformedTBSCertificate)
+	case !body.ReadASN1Element(&validity, cbasn1.SEQUENCE):
+		return nil, fmt.Errorf("%w: validity", errMalformedTBSCertificate)
+	case !body.ReadASN1Element(&subject, cbasn1.SEQUENCE):
+		return nil, fmt.Errorf("%w: subject", errMalformedTBSCertificate)
+	case !body.ReadASN1Element(&spki, cbasn1.SEQUENCE):
+		return nil, fmt.Errorf("%w: subjectPublicKeyInfo", errMalformedTBSCertificate)
 	}
-	trailer, ok := readTrailer(&body, versionNumber)
-	if !ok {
-		return nil, errMalformedTBSCertificate
+	trailer, field := readTrailer(&body, versionNumber)
+	if field != "" {
+		return nil, fmt.Errorf("%w: %s", errMalformedTBSCertificate, field)
 	}
 
 	spkiHash := sha256.Sum256(spki)
 	var spkiBody, spkiAlgorithm cryptobyte.String
-	if !spki.ReadASN1(&spkiBody, cbasn1.SEQUENCE) ||
-		!spkiBody.ReadASN1Element(&spkiAlgorithm, cbasn1.SEQUENCE) ||
-		!spkiBody.SkipASN1(cbasn1.BIT_STRING) ||
-		!spkiBody.Empty() {
-		return nil, errMalformedTBSCertificate
+	switch {
+	case !spki.ReadASN1(&spkiBody, cbasn1.SEQUENCE):
+		return nil, fmt.Errorf("%w: subjectPublicKeyInfo", errMalformedTBSCertificate)
+	case !spkiBody.ReadASN1Element(&spkiAlgorithm, cbasn1.SEQUENCE):
+		return nil, fmt.Errorf("%w: subjectPublicKeyInfo.algorithm", errMalformedTBSCertificate)
+	case !spkiBody.SkipASN1(cbasn1.BIT_STRING):
+		return nil, fmt.Errorf("%w: subjectPublicKeyInfo.subjectPublicKey", errMalformedTBSCertificate)
+	case !spkiBody.Empty():
+		return nil, fmt.Errorf("%w: subjectPublicKeyInfo trailing data", errMalformedTBSCertificate)
 	}
 
 	var b cryptobyte.Builder
@@ -161,18 +175,27 @@ func ToTBSCertificate(logEntry []byte) ([]byte, error) {
 	input := cryptobyte.String(logEntry)
 	var body, version, validity, subject cryptobyte.String
 	var versionNumber int
-	if !input.ReadASN1(&body, cbasn1.SEQUENCE) || !input.Empty() ||
-		!readVersion(&body, &version, &versionNumber) ||
-		!body.SkipASN1(cbasn1.SEQUENCE) || // issuer
-		!body.ReadASN1Element(&validity, cbasn1.SEQUENCE) ||
-		!body.ReadASN1Element(&subject, cbasn1.SEQUENCE) ||
-		!body.SkipASN1(cbasn1.SEQUENCE) || // subjectPublicKeyAlgorithm
-		!body.SkipASN1(cbasn1.OCTET_STRING) { // subjectPublicKeyInfoHash
-		return nil, errMalformedLogEntry
+	switch {
+	case !input.ReadASN1(&body, cbasn1.SEQUENCE):
+		return nil, fmt.Errorf("%w: outer SEQUENCE", errMalformedLogEntry)
+	case !input.Empty():
+		return nil, fmt.Errorf("%w: trailing data", errMalformedLogEntry)
+	case !readVersion(&body, &version, &versionNumber):
+		return nil, fmt.Errorf("%w: version", errMalformedLogEntry)
+	case !body.SkipASN1(cbasn1.SEQUENCE):
+		return nil, fmt.Errorf("%w: issuer", errMalformedLogEntry)
+	case !body.ReadASN1Element(&validity, cbasn1.SEQUENCE):
+		return nil, fmt.Errorf("%w: validity", errMalformedLogEntry)
+	case !body.ReadASN1Element(&subject, cbasn1.SEQUENCE):
+		return nil, fmt.Errorf("%w: subject", errMalformedLogEntry)
+	case !body.SkipASN1(cbasn1.SEQUENCE):
+		return nil, fmt.Errorf("%w: subjectPublicKeyAlgorithm", errMalformedLogEntry)
+	case !body.SkipASN1(cbasn1.OCTET_STRING):
+		return nil, fmt.Errorf("%w: subjectPublicKeyInfoHash", errMalformedLogEntry)
 	}
-	trailer, ok := readTrailer(&body, versionNumber)
-	if !ok {
-		return nil, errMalformedLogEntry
+	trailer, field := readTrailer(&body, versionNumber)
+	if field != "" {
+		return nil, fmt.Errorf("%w: %s", errMalformedLogEntry, field)
 	}
 
 	// Clearing the top bit keeps the serial number positive, and setting the
@@ -266,15 +289,36 @@ func readVersion(s, out *cryptobyte.String, value *int) bool {
 }
 
 // readTrailer consumes the issuerUniqueID, subjectUniqueID and extensions
-// fields, which end both structures, and returns their encoding.
-func readTrailer(s *cryptobyte.String, version int) ([]byte, bool) {
+// fields, which end both structures. On failure it returns an error context.
+func readTrailer(s *cryptobyte.String, version int) ([]byte, string) {
 	trailer := *s
-	for _, tag := range []cbasn1.Tag{tagIssuerUniqueID, tagSubjectUniqueID, tagExtensions} {
+	fields := []struct {
+		tag  cbasn1.Tag
+		name string
+	}{
+		{tagIssuerUniqueID, "issuerUniqueID"},
+		{tagSubjectUniqueID, "subjectUniqueID"},
+		{tagExtensions, "extensions"},
+	}
+	for _, field := range fields {
 		var element cryptobyte.String
-		if !readOptionalElement(s, &element, tag) ||
-			len(element) > 0 && (version == 0 || version == 1 && tag == tagExtensions) {
-			return nil, false
+		if !readOptionalElement(s, &element, field.tag) {
+			return nil, field.name
+		}
+		if len(element) > 0 && (version == 0 || version == 1 && field.tag == tagExtensions) {
+			return nil, fmt.Sprintf("%s not allowed in v%d", field.name, version+1)
 		}
 	}
-	return trailer, s.Empty()
+	if !s.Empty() {
+		for _, field := range fields {
+			if s.PeekASN1Tag(field.tag) {
+				return nil, "unexpected or out-of-order " + field.name
+			}
+			if (*s)[0]&^0x20 == byte(field.tag)&^0x20 {
+				return nil, "malformed " + field.name + " tag"
+			}
+		}
+		return nil, "unexpected trailing field"
+	}
+	return trailer, ""
 }
