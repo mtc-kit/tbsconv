@@ -114,7 +114,7 @@ func toTBSCertificateLogEntry(tbsCertificate, issuer []byte) ([]byte, error) {
 	input := cryptobyte.String(tbsCertificate)
 	var body, version, validity, subject, spki cryptobyte.String
 	if !input.ReadASN1(&body, cbasn1.SEQUENCE) || !input.Empty() ||
-		!readOptionalElement(&body, &version, tagVersion) ||
+		!readVersion(&body, &version) ||
 		!body.SkipASN1(cbasn1.INTEGER) || // serialNumber
 		!body.SkipASN1(cbasn1.SEQUENCE) || // signature
 		!body.SkipASN1(cbasn1.SEQUENCE) || // issuer
@@ -160,7 +160,7 @@ func ToTBSCertificate(logEntry []byte) ([]byte, error) {
 	input := cryptobyte.String(logEntry)
 	var body, version, validity, subject cryptobyte.String
 	if !input.ReadASN1(&body, cbasn1.SEQUENCE) || !input.Empty() ||
-		!readOptionalElement(&body, &version, tagVersion) ||
+		!readVersion(&body, &version) ||
 		!body.SkipASN1(cbasn1.SEQUENCE) || // issuer
 		!body.ReadASN1Element(&validity, cbasn1.SEQUENCE) ||
 		!body.ReadASN1Element(&subject, cbasn1.SEQUENCE) ||
@@ -246,6 +246,21 @@ func readOptionalElement(s, out *cryptobyte.String, tag cbasn1.Tag) bool {
 		return true
 	}
 	return s.ReadASN1Element(out, tag)
+}
+
+func readVersion(s, out *cryptobyte.String) bool {
+	if !readOptionalElement(s, out, tagVersion) {
+		return false
+	}
+	if len(*out) == 0 {
+		return true
+	}
+	version := *out
+	var contents cryptobyte.String
+	var value int
+	return version.ReadASN1(&contents, tagVersion) &&
+		contents.ReadASN1Integer(&value) && contents.Empty() &&
+		(value == 1 || value == 2)
 }
 
 // readTrailer consumes the issuerUniqueID, subjectUniqueID and extensions
