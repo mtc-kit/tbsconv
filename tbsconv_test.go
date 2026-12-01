@@ -10,6 +10,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/asn1"
 	"encoding/hex"
+	"fmt"
 	"math/big"
 	"reflect"
 	"strconv"
@@ -321,7 +322,7 @@ func TestRoundTrip(t *testing.T) {
 }
 
 func TestOptionalFields(t *testing.T) {
-	// A v1 log entry with issuerUniqueID and subjectUniqueID but no extensions.
+	// A v1 log entry with an empty subject and no optional fields.
 	var b cryptobyte.Builder
 	b.AddASN1(cbasn1.SEQUENCE, func(b *cryptobyte.Builder) {
 		b.AddBytes(dummyLogEntryIssuer)
@@ -332,8 +333,6 @@ func TestOptionalFields(t *testing.T) {
 		b.AddASN1(cbasn1.SEQUENCE, func(b *cryptobyte.Builder) {}) // empty subject
 		b.AddBytes(dummySignatureAlgorithm)
 		b.AddASN1OctetString(make([]byte, 32))
-		b.AddASN1(tagIssuerUniqueID, func(b *cryptobyte.Builder) { b.AddBytes([]byte{0, 1}) })
-		b.AddASN1(tagSubjectUniqueID, func(b *cryptobyte.Builder) { b.AddBytes([]byte{0, 2}) })
 	})
 	entry := b.BytesOrPanic()
 
@@ -602,6 +601,66 @@ func TestUniqueIDs(t *testing.T) {
 		}
 		if got := bytes.Join(elements(t, tbs2)[7:], nil); !bytes.Equal(got, want) {
 			t.Errorf("TBSCertificate trailer = %x, want %x", got, want)
+		}
+	}
+}
+
+func TestVersionOptionalFields(t *testing.T) {
+	tbs, entry := testElements(t)
+	conversions := []struct {
+		name    string
+		base    [][]byte
+		convert func([]byte) ([]byte, error)
+	}{
+		{"TBSCertificate", tbs, ToTBSCertificateLogEntry},
+		{"TBSCertificate with issuer", tbs, func(input []byte) ([]byte, error) {
+			return ToTBSCertificateLogEntryWithIssuer(input, "32473.1")
+		}},
+		{"TBSCertificateLogEntry", entry, ToTBSCertificate},
+	}
+	versions := []struct {
+		name    string
+		encoded []byte
+		value   int
+	}{
+		{"v1", nil, 0},
+		{"v2", []byte{0xa0, 0x03, 0x02, 0x01, 0x01}, 1},
+		{"v3", []byte{0xa0, 0x03, 0x02, 0x01, 0x02}, 2},
+	}
+	for _, conversion := range conversions {
+		for _, version := range versions {
+			for mask := 0; mask < 8; mask++ {
+				t.Run(fmt.Sprintf("%s/%s/fields-%d", conversion.name, version.name, mask), func(t *testing.T) {
+					var trailer [][]byte
+					if mask&1 != 0 {
+						trailer = append(trailer, testIssuerUniqueID)
+					}
+					if mask&2 != 0 {
+						trailer = append(trailer, testSubjectUniqueID)
+					}
+					if mask&4 != 0 {
+						trailer = append(trailer, tbs[7])
+					}
+					fields := append([][]byte{version.encoded}, conversion.base[1:len(conversion.base)-1]...)
+					input := sequence(append(fields, trailer...)...)
+					output, err := conversion.convert(input)
+					valid := (version.value != 0 || mask == 0) && (version.value == 2 || mask&4 == 0)
+					if !valid {
+						if err == nil {
+							t.Fatal("invalid version and optional field combination accepted")
+						}
+						return
+					}
+					if err != nil {
+						t.Fatal(err)
+					}
+					outputFields := elements(t, output)
+					got := bytes.Join(outputFields[len(outputFields)-len(trailer):], nil)
+					if want := bytes.Join(trailer, nil); !bytes.Equal(got, want) {
+						t.Errorf("trailer = %x, want %x", got, want)
+					}
+				})
+			}
 		}
 	}
 }

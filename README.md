@@ -136,7 +136,8 @@ The library copies fields byte for byte, so it never re-encodes them.
 * A `TBSCertificate` produced by this library is only for inspection and
   linting. Never sign it with a real CA key.
 * The version must be a DER-encoded v1, v2 or v3 value; v1 must be omitted
-  because it is the default. Otherwise, the input is parsed only enough to
-  locate each field. Field contents, such as extensions, are not validated.
-  A CA that issues MTCs with this library must validate and lint its
-  `TBSCertificate`s as it does today.
+  because it is the default. Unique IDs require v2 or v3, and extensions
+  require v3. Otherwise, the input is parsed only enough to locate each
+  field. Field contents, such as extensions, are not validated. A CA that
+  issues MTCs with this library must validate and lint its `TBSCertificate`s
+  as it does today.
