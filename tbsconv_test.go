@@ -469,6 +469,66 @@ func testElements(t *testing.T) (tbs, entry [][]byte) {
 	return tbs, entry
 }
 
+func TestVersion(t *testing.T) {
+	tbs, entry := testElements(t)
+	conversions := []struct {
+		name    string
+		base    [][]byte
+		convert func([]byte) ([]byte, error)
+	}{
+		{"TBSCertificate", tbs[:7], ToTBSCertificateLogEntry},
+		{"TBSCertificate with issuer", tbs[:7], func(input []byte) ([]byte, error) {
+			return ToTBSCertificateLogEntryWithIssuer(input, "32473.1")
+		}},
+		{"TBSCertificateLogEntry", entry[:6], ToTBSCertificate},
+	}
+	cases := []struct {
+		name    string
+		version []byte
+		valid   bool
+	}{
+		{"omitted v1", nil, true},
+		{"v2", []byte{0xa0, 0x03, 0x02, 0x01, 0x01}, true},
+		{"v3", []byte{0xa0, 0x03, 0x02, 0x01, 0x02}, true},
+		{"explicit default v1", []byte{0xa0, 0x03, 0x02, 0x01, 0x00}, false},
+		{"v4", []byte{0xa0, 0x03, 0x02, 0x01, 0x03}, false},
+		{"negative", []byte{0xa0, 0x03, 0x02, 0x01, 0xff}, false},
+		{"empty wrapper", []byte{0xa0, 0x00}, false},
+		{"truncated wrapper", []byte{0xa0, 0x03, 0x02, 0x01}, false},
+		{"nonminimal wrapper length", []byte{0xa0, 0x81, 0x03, 0x02, 0x01, 0x02}, false},
+		{"empty integer", []byte{0xa0, 0x02, 0x02, 0x00}, false},
+		{"wrong inner tag", []byte{0xa0, 0x02, 0x05, 0x00}, false},
+		{"nonminimal integer", []byte{0xa0, 0x04, 0x02, 0x02, 0x00, 0x01}, false},
+		{"trailing element", []byte{0xa0, 0x05, 0x02, 0x01, 0x02, 0x05, 0x00}, false},
+	}
+	for _, conversion := range conversions {
+		for _, tc := range cases {
+			t.Run(conversion.name+"/"+tc.name, func(t *testing.T) {
+				input := splice(conversion.base, 0, tc.version)
+				output, err := conversion.convert(input)
+				if !tc.valid {
+					if err == nil {
+						t.Fatal("invalid version accepted")
+					}
+					return
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+				s := cryptobyte.String(output)
+				var body, version cryptobyte.String
+				if !s.ReadASN1(&body, cbasn1.SEQUENCE) ||
+					!readOptionalElement(&body, &version, tagVersion) {
+					t.Fatal("cannot read output version")
+				}
+				if !bytes.Equal(version, tc.version) {
+					t.Errorf("version = %x, want %x", version, tc.version)
+				}
+			})
+		}
+	}
+}
+
 func TestMalformedFields(t *testing.T) {
 	tbs, entry := testElements(t)
 	spki := elements(t, tbs[6])
