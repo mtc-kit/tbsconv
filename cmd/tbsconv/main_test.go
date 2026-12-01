@@ -258,10 +258,11 @@ func TestErrors(t *testing.T) {
 	}{
 		"missing file":                {testCase{nil, []string{"toentry", filepath.Join(t.TempDir(), "missing")}}, "missing"},
 		"malformed PEM":               {testCase{[]byte("-----BEGIN CERTIFICATE-----\n!!!\n"), []string{"toentry"}}, "standard input: malformed PEM"},
-		"empty input":                 {testCase{nil, []string{"toentry"}}, "malformed TBSCertificate"},
+		"empty input":                 {testCase{nil, []string{"toentry"}}, "malformed TBSCertificate: outer SEQUENCE"},
+		"empty TBSCertificate":        {testCase{[]byte{0x30, 0x00}, []string{"toentry"}}, "malformed TBSCertificate: serialNumber"},
 		"log entry to toentry":        {testCase{entry, []string{"toentry"}}, "malformed TBSCertificate"},
-		"TBSCertificate trailing DER": {testCase{append(bytes.Clone(cert.RawTBSCertificate), 0), []string{"toentry"}}, "malformed TBSCertificate"},
-		"empty log entry":             {testCase{[]byte{0x30, 0x00}, []string{"fromentry"}}, "malformed TBSCertificateLogEntry"},
+		"TBSCertificate trailing DER": {testCase{append(bytes.Clone(cert.RawTBSCertificate), 0), []string{"toentry"}}, "malformed TBSCertificate: trailing data"},
+		"empty log entry":             {testCase{[]byte{0x30, 0x00}, []string{"fromentry"}}, "malformed TBSCertificateLogEntry: issuer"},
 		"Certificate to fromentry":    {testCase{cert.Raw, []string{"fromentry"}}, "malformed TBSCertificateLogEntry"},
 		"TBSCertificate to fromentry": {testCase{cert.RawTBSCertificate, []string{"fromentry"}}, "malformed TBSCertificateLogEntry"},
 	} {
