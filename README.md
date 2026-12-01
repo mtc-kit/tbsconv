@@ -57,6 +57,11 @@ The tool reads `file`, or standard input if `file` is omitted or `-`. The input
 can be DER or PEM. The output goes to standard output as DER, or as PEM with
 `-pem`.
 
+For `toentry`, a Certificate's outer DER SEQUENCE must contain, in order, a
+`tbsCertificate` SEQUENCE, a `signatureAlgorithm` SEQUENCE, and a
+`signatureValue` BIT STRING, with no trailing bytes inside or after the outer
+SEQUENCE. The signature is not verified.
+
 ```sh
 tbsconv toentry -issuer 32473.1 -pem cert.pem > entry.pem
 tbsconv fromentry entry.pem | openssl asn1parse -inform DER -i
