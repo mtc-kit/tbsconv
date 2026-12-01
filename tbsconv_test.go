@@ -5,6 +5,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/rsa"
 	"crypto/sha256"
 	"crypto/x509"
 	"crypto/x509/pkix"
@@ -277,12 +278,60 @@ func TestToTBSCertificate(t *testing.T) {
 	if !reflect.DeepEqual(cert.Extensions, orig.Extensions) {
 		t.Errorf("extensions = %v, want %v", cert.Extensions, orig.Extensions)
 	}
-	pub, ok := cert.PublicKey.(*ecdsa.PublicKey)
-	if !ok || pub.Curve != elliptic.P256() {
-		t.Fatalf("public key = %T, want a P-256 *ecdsa.PublicKey", cert.PublicKey)
+	if !bytes.Equal(cert.RawSubjectPublicKeyInfo, dummyECDSASubjectPublicKeyInfo) {
+		t.Errorf("subjectPublicKeyInfo = %x, want the dummy ECDSA key", cert.RawSubjectPublicKeyInfo)
 	}
-	if params := elliptic.P256().Params(); pub.X.Cmp(params.Gx) != 0 || pub.Y.Cmp(params.Gy) != 0 {
-		t.Errorf("public key is not the P-256 base point")
+}
+
+func TestDummySubjectPublicKeyInfo(t *testing.T) {
+	_, entry := testElements(t)
+	algorithm := func(oid asn1.ObjectIdentifier, params ...[]byte) []byte {
+		var b cryptobyte.Builder
+		b.AddASN1(cbasn1.SEQUENCE, func(b *cryptobyte.Builder) {
+			b.AddASN1ObjectIdentifier(oid)
+			for _, p := range params {
+				b.AddBytes(p)
+			}
+		})
+		return b.BytesOrPanic()
+	}
+	tests := []struct {
+		name      string
+		algorithm []byte
+		wantRSA   bool
+	}{
+		{"id-ecPublicKey", entry[4], false},
+		{"rsaEncryption", algorithm(oidRSAEncryption, testNull), true},
+		{"id-RSASSA-PSS", algorithm(oidRSASSAPSS), true},
+		{"id-Ed25519", algorithm(asn1.ObjectIdentifier{1, 3, 101, 112}), false},
+		{"id-ml-dsa-65", algorithm(asn1.ObjectIdentifier{2, 16, 840, 1, 101, 3, 4, 3, 18}), false},
+		{"no algorithm OID", sequence(testNull), false},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			tbs, err := ToTBSCertificate(splice(entry, 4, test.algorithm))
+			if err != nil {
+				t.Fatal(err)
+			}
+			cert := parseTBSCertificate(t, tbs)
+			if test.wantRSA {
+				pub, ok := cert.PublicKey.(*rsa.PublicKey)
+				if !ok || pub.N.BitLen() != 2048 || pub.E != 65537 {
+					t.Fatalf("public key = %T, want a 2048-bit *rsa.PublicKey with exponent 65537", cert.PublicKey)
+				}
+				if !bytes.Equal(cert.RawSubjectPublicKeyInfo, dummyRSASubjectPublicKeyInfo) {
+					t.Errorf("subjectPublicKeyInfo = %x, want the dummy RSA key", cert.RawSubjectPublicKeyInfo)
+				}
+			} else {
+				pub, ok := cert.PublicKey.(*ecdsa.PublicKey)
+				if !ok || pub.Curve != elliptic.P256() {
+					t.Fatalf("public key = %T, want a P-256 *ecdsa.PublicKey", cert.PublicKey)
+				}
+				if !bytes.Equal(cert.RawSubjectPublicKeyInfo, dummyECDSASubjectPublicKeyInfo) {
+					t.Errorf("subjectPublicKeyInfo = %x, want the dummy ECDSA key", cert.RawSubjectPublicKeyInfo)
+				}
+			}
+		})
 	}
 }
 
