@@ -16,6 +16,12 @@ Convert between TBSCertificate and TBSCertificateLogEntry
   can do the same for entries it finds in a log. Either way, existing linters
   can then check the subject, validity and extensions, which are copied
   unchanged.
+* **Lint issued MTCs (MTC → `TBSCertificate`).** A standalone or
+  landmark-relative Merkle Tree Certificate is signed with `id-alg-mtcProof`
+  and has a CA ID name as its issuer, which classic linters do not
+  understand. `FromMTC` gives the same `TBSCertificate` as converting the
+  certificate's log entry, but keeps the certificate's real subject public
+  key unless it is an ML-DSA key, so linters can check the key too.
 * **Issue MTCs from a classic CA (`TBSCertificate` → entry).** A CA's existing
   issuance software already builds `TBSCertificate`s from its certificate
   profiles. To issue the same certificate as an MTC, the CA converts the
@@ -44,6 +50,7 @@ go install github.com/mtc-kit/tbsconv/cmd/tbsconv@latest
 ```
 tbsconv toentry [-issuer id] [-pem] [file]
 tbsconv fromentry [-pem] [file]
+tbsconv frommtc [-pem] [file]
 ```
 
 * `toentry` converts a `Certificate` or `TBSCertificate` to a
@@ -52,19 +59,24 @@ tbsconv fromentry [-pem] [file]
   dummy.
 * `fromentry` converts a `TBSCertificateLogEntry` to a `TBSCertificate`. The
   input can also be just the contents octets, as found in an `MTCLogEntry`.
+* `frommtc` converts a standalone or landmark-relative Merkle Tree
+  Certificate to a `TBSCertificate`. Its signature algorithm must be
+  `id-alg-mtcProof`. The subject public key is kept unless it is an ML-DSA
+  key (see [Dummy values](#dummy-values)).
 
 The tool reads `file`, or standard input if `file` is omitted or `-`. The input
 can be DER or PEM. The output goes to standard output as DER, or as PEM with
 `-pem`.
 
-For `toentry`, a Certificate's outer DER SEQUENCE must contain, in order, a
-`tbsCertificate` SEQUENCE, a `signatureAlgorithm` SEQUENCE, and a
+For `toentry` and `frommtc`, a Certificate's outer DER SEQUENCE must contain,
+in order, a `tbsCertificate` SEQUENCE, a `signatureAlgorithm` SEQUENCE, and a
 `signatureValue` BIT STRING, with no trailing bytes inside or after the outer
-SEQUENCE. The signature is not verified.
+SEQUENCE. The signature, or the MTCProof for `frommtc`, is not verified.
 
 ```sh
 tbsconv toentry -issuer 32473.1 -pem cert.pem > entry.pem
 tbsconv fromentry entry.pem | openssl asn1parse -inform DER -i
+tbsconv frommtc -pem mtc.pem > tbs.pem
 ```
 
 ## Library usage
@@ -80,6 +92,9 @@ entry, err = tbsconv.ToTBSCertificateLogEntryWithIssuer(cert.RawTBSCertificate, 
 
 // TBSCertificateLogEntry -> TBSCertificate
 tbs, err := tbsconv.ToTBSCertificate(entry)
+
+// Merkle Tree Certificate (standalone or landmark-relative) -> TBSCertificate
+tbs, err = tbsconv.FromMTC(mtcDER)
 ```
 
 All functions take and return complete DER encodings. In an `MTCLogEntry`,
@@ -130,9 +145,18 @@ The library copies fields byte for byte, so it never re-encodes them.
   so they pass linters that check for weak or compromised keys, such as those
   integrated by [pkimetal](https://github.com/pkimetal/pkimetal). The original
   `subjectPublicKeyAlgorithm` is not preserved.
+* **Subject public key in a `TBSCertificate` converted from an MTC.** An MTC
+  carries the real subject public key, so `FromMTC` keeps it, letting classic
+  linters report any problems with it. The exception is an ML-DSA-44,
+  ML-DSA-65 or ML-DSA-87 key. The MTC draft does not restrict key algorithms,
+  but these are the ones that the draft Chrome Quantum-resistant Root Program
+  (CQRP) policy allows for MTCs, and classic linters do not support them. Such
+  a key is replaced by the dummy P-256 key described above.
 * **Serial number in a `TBSCertificate`.** The serial number is a positive
   16-octet integer taken from the SHA-256 hash of the log entry. As a result,
   the output is deterministic and distinct entries get distinct serial numbers.
+  For an MTC, the log entry is the one that the certificate certifies, so
+  `FromMTC` gives the same serial number as `ToTBSCertificate` on that entry.
 * **Signature algorithm in a `TBSCertificate`.** The library uses
   `ecdsa-with-SHA256` with the parameters omitted.
 

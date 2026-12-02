@@ -54,3 +54,19 @@ func ExampleToTBSCertificate() {
 	// and passed to a certificate linter.
 	_ = tbs
 }
+
+func ExampleFromMTC() {
+	// A standalone or landmark-relative Merkle Tree Certificate.
+	mtc, err := os.ReadFile("mtc.der")
+	if err != nil {
+		log.Fatal(err)
+	}
+	tbs, err := tbsconv.FromMTC(mtc)
+	if err != nil {
+		log.Fatal(err)
+	}
+	// tbs keeps the certificate's public key unless it is an ML-DSA key, and
+	// can be wrapped in a Certificate with a placeholder signature and
+	// passed to a certificate linter.
+	_ = tbs
+}

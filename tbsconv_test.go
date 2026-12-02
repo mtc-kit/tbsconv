@@ -844,3 +844,122 @@ func FuzzToTBSCertificate(f *testing.F) {
 		}
 	})
 }
+
+// newTestMTC returns a Merkle Tree Certificate with the elements of a test
+// TBSCertificate, as returned by testElements, and the given
+// subjectPublicKeyInfo. The MTCProof is a placeholder.
+func newTestMTC(t *testing.T, tbs [][]byte, spki []byte) []byte {
+	t.Helper()
+	issuer, err := caIDName("32473.1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	serial, _ := asn1.Marshal(int64(1<<48 | 42))
+	mtcTBS := sequence(tbs[0], serial, mtcProofAlgorithm, issuer, tbs[4], tbs[5], spki, tbs[7])
+	return sequence(mtcTBS, mtcProofAlgorithm, []byte{0x03, 0x03, 0x00, 0x01, 0x02})
+}
+
+func TestFromMTC(t *testing.T) {
+	tbs, _ := testElements(t)
+	algorithm := func(oid asn1.ObjectIdentifier, params ...[]byte) []byte {
+		var b cryptobyte.Builder
+		b.AddASN1(cbasn1.SEQUENCE, func(b *cryptobyte.Builder) {
+			b.AddASN1ObjectIdentifier(oid)
+			for _, p := range params {
+				b.AddBytes(p)
+			}
+		})
+		return b.BytesOrPanic()
+	}
+	key := []byte{0x03, 0x02, 0x00, 0xff}
+	ecKey := func(curve asn1.ObjectIdentifier) []byte {
+		der, _ := asn1.Marshal(curve)
+		return sequence(algorithm(asn1.ObjectIdentifier{1, 2, 840, 10045, 2, 1}, der), key)
+	}
+	tests := []struct {
+		name string
+		spki []byte
+		keep bool
+	}{
+		{"P-384", tbs[6], true},
+		{"rsaEncryption", dummyRSASubjectPublicKeyInfo, true},
+		{"P-224", ecKey(asn1.ObjectIdentifier{1, 3, 132, 0, 33}), true},
+		{"id-RSASSA-PSS", sequence(algorithm(oidRSASSAPSS), key), true},
+		{"id-Ed25519", sequence(algorithm(asn1.ObjectIdentifier{1, 3, 101, 112}), key), true},
+		{"unknown algorithm", sequence(algorithm(asn1.ObjectIdentifier{1, 2, 3}), key), true},
+		{"id-ml-dsa-44", sequence(algorithm(oidMLDSA44), key), false},
+		{"id-ml-dsa-65", sequence(algorithm(oidMLDSA65), key), false},
+		{"id-ml-dsa-87", sequence(algorithm(oidMLDSA87), key), false},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			mtc := newTestMTC(t, tbs, test.spki)
+			got, err := FromMTC(mtc)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			// The result is the conversion of the logged entry, except for
+			// the public key.
+			entry, err := toTBSCertificateLogEntry(elements(t, mtc)[0], elements(t, elements(t, mtc)[0])[3])
+			if err != nil {
+				t.Fatal(err)
+			}
+			want, err := ToTBSCertificate(entry)
+			if err != nil {
+				t.Fatal(err)
+			}
+			gotElems, wantElems := elements(t, got), elements(t, want)
+			wantSPKI := wantElems[6]
+			if test.keep {
+				wantSPKI = test.spki
+			}
+			if !bytes.Equal(gotElems[6], wantSPKI) {
+				t.Errorf("subjectPublicKeyInfo = %x, want %x", gotElems[6], wantSPKI)
+			}
+			if !bytes.Equal(splice(gotElems, 6, nil), splice(wantElems, 6, nil)) {
+				t.Errorf("FromMTC = %x, want %x with subjectPublicKeyInfo %x", got, want, wantSPKI)
+			}
+		})
+	}
+}
+
+func TestFromMTCLintable(t *testing.T) {
+	cert := newTestCertificate(t)
+	tbs, _ := testElements(t)
+	got, err := FromMTC(newTestMTC(t, tbs, cert.RawSubjectPublicKeyInfo))
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsed := parseTBSCertificate(t, got)
+	if !parsed.PublicKey.(*ecdsa.PublicKey).Equal(cert.PublicKey) {
+		t.Errorf("public key = %v, want %v", parsed.PublicKey, cert.PublicKey)
+	}
+	if !bytes.Equal(parsed.RawIssuer, dummyTBSCertificateIssuer) || parsed.SignatureAlgorithm != x509.ECDSAWithSHA256 {
+		t.Errorf("issuer = %v, signature algorithm = %v, want the dummy values", parsed.Issuer, parsed.SignatureAlgorithm)
+	}
+}
+
+func TestFromMTCMalformed(t *testing.T) {
+	tbs, _ := testElements(t)
+	mtc := newTestMTC(t, tbs, tbs[6])
+	cert := elements(t, mtc)
+	mtcTBS := elements(t, cert[0])
+	for name, input := range map[string][]byte{
+		"empty":                      nil,
+		"truncated":                  mtc[:len(mtc)-1],
+		"trailing data":              append(append([]byte{}, mtc...), 0),
+		"TBSCertificate":             cert[0],
+		"missing signatureValue":     sequence(cert[0], cert[1]),
+		"extra field":                sequence(cert[0], cert[1], cert[2], testNull),
+		"classic signatureAlgorithm": sequence(cert[0], dummySignatureAlgorithm, cert[2]),
+		"classic signature":          sequence(splice(mtcTBS, 2, dummySignatureAlgorithm), cert[1], cert[2]),
+		"mtcProof with parameters":   sequence(cert[0], sequence(elements(t, mtcProofAlgorithm)[0], testNull), cert[2]),
+		"malformed TBSCertificate":   sequence(splice(mtcTBS, 6), cert[1], cert[2]),
+		"classic certificate":        newTestCertificate(t).Raw,
+	} {
+		if _, err := FromMTC(input); err == nil {
+			t.Errorf("FromMTC(%s) succeeded, want error", name)
+		}
+	}
+}

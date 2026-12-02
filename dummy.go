@@ -15,7 +15,21 @@ var (
 	oidECDSAWithSHA256  = asn1.ObjectIdentifier{1, 2, 840, 10045, 4, 3, 2}
 	oidRSAEncryption    = asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 1, 1}
 	oidRSASSAPSS        = asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 1, 10}
+	oidMLDSA44          = asn1.ObjectIdentifier{2, 16, 840, 1, 101, 3, 4, 3, 17}
+	oidMLDSA65          = asn1.ObjectIdentifier{2, 16, 840, 1, 101, 3, 4, 3, 18}
+	oidMLDSA87          = asn1.ObjectIdentifier{2, 16, 840, 1, 101, 3, 4, 3, 19}
+	oidMTCProof         = asn1.ObjectIdentifier{1, 3, 6, 1, 5, 5, 7, 6, 67}
 )
+
+// mtcProofAlgorithm is the id-alg-mtcProof AlgorithmIdentifier, whose
+// parameters must be omitted.
+var mtcProofAlgorithm = func() []byte {
+	var b cryptobyte.Builder
+	b.AddASN1(cbasn1.SEQUENCE, func(b *cryptobyte.Builder) {
+		b.AddASN1ObjectIdentifier(oidMTCProof)
+	})
+	return b.BytesOrPanic()
+}()
 
 var (
 	dummyLogEntryIssuer            = buildDummyLogEntryIssuer()
@@ -117,4 +131,17 @@ func dummySubjectPublicKeyInfo(algorithm []byte) []byte {
 		return dummyRSASubjectPublicKeyInfo
 	}
 	return dummyECDSASubjectPublicKeyInfo
+}
+
+// isMLDSAAlgorithm reports whether the DER AlgorithmIdentifier algorithm is
+// id-ml-dsa-44, id-ml-dsa-65 or id-ml-dsa-87. The MTC draft does not restrict
+// subject public key algorithms, but these are the ones allowed for MTCs by
+// the draft Chrome Quantum-resistant Root Program (CQRP) policy, and classic
+// certificate linters do not support them.
+func isMLDSAAlgorithm(algorithm []byte) bool {
+	s := cryptobyte.String(algorithm)
+	var body cryptobyte.String
+	var oid asn1.ObjectIdentifier
+	return s.ReadASN1(&body, cbasn1.SEQUENCE) && body.ReadASN1ObjectIdentifier(&oid) &&
+		(oid.Equal(oidMLDSA44) || oid.Equal(oidMLDSA65) || oid.Equal(oidMLDSA87))
 }
