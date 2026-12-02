@@ -59,9 +59,11 @@
 //
 // [FromMTC] converts a Merkle Tree Certificate, standalone or
 // landmark-relative, to a TBSCertificate for linting. It gives the same
-// result as converting the certificate's log entry with [ToTBSCertificate],
-// except that it keeps the certificate's real subject public key unless it is
-// an ML-DSA key, which classic certificate linters do not support.
+// result as converting the certificate's log entry with [ToTBSCertificate]:
+// the serial number, signature algorithm and issuer are replaced by the dummy
+// values above. The difference is that it keeps the certificate's real
+// subject public key unless it is an ML-DSA key, which classic certificate
+// linters do not support.
 //
 // All functions take and return DER encodings. A TBSCertificate can be
 // obtained from a parsed certificate with [crypto/x509.Certificate.RawTBSCertificate].
@@ -213,13 +215,24 @@ func ToTBSCertificate(logEntry []byte) ([]byte, error) {
 // The certificate's signature algorithm must be id-alg-mtcProof. Its
 // signature value, the MTCProof, is not parsed or verified.
 //
-// The result is the TBSCertificate that [ToTBSCertificate] produces from the
-// TBSCertificateLogEntry that the certificate certifies, except that the
-// certificate's own subject public key info is kept, so that classic
-// certificate linters can check it. Only an ML-DSA-44, ML-DSA-65 or ML-DSA-87
-// key, the algorithms that the draft Chrome Quantum-resistant Root Program
-// (CQRP) policy allows for MTCs and that classic linters do not support, is
-// replaced by the dummy P-256 key, as in [ToTBSCertificate].
+// The result keeps the certificate's version, validity, subject,
+// issuerUniqueID, subjectUniqueID and extensions unmodified, and replaces the
+// fields that classic certificate linters would reject with the same values
+// as [ToTBSCertificate] gives for the TBSCertificateLogEntry that the
+// certificate certifies:
+//
+//   - serialNumber, which holds the log number and index, becomes a positive
+//     16-octet value derived from a SHA-256 hash of that log entry.
+//   - signature, id-alg-mtcProof, becomes ecdsa-with-SHA256.
+//   - issuer, the Merkle Tree CA's CA ID name, becomes the dummy name
+//     "C=XX, O=Dummy Organization, CN=Dummy Merkle Tree CA", which meets the
+//     CA/Browser Forum Baseline Requirements for a CA certificate subject.
+//
+// The subjectPublicKeyInfo is kept, so that classic certificate linters can
+// check it. Only an ML-DSA-44, ML-DSA-65 or ML-DSA-87 key, the algorithms
+// that the draft Chrome Quantum-resistant Root Program (CQRP) policy allows
+// for MTCs and that classic linters do not support, is replaced by the dummy
+// P-256 key, as in [ToTBSCertificate].
 func FromMTC(mtc []byte) ([]byte, error) {
 	input := cryptobyte.String(mtc)
 	var body, tbs, signatureAlgorithm cryptobyte.String

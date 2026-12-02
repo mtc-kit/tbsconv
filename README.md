@@ -20,8 +20,11 @@ Convert between TBSCertificate and TBSCertificateLogEntry
   landmark-relative Merkle Tree Certificate is signed with `id-alg-mtcProof`
   and has a CA ID name as its issuer, which classic linters do not
   understand. `FromMTC` gives the same `TBSCertificate` as converting the
-  certificate's log entry, but keeps the certificate's real subject public
-  key unless it is an ML-DSA key, so linters can check the key too.
+  certificate's log entry: the serial number, signature algorithm and issuer
+  are replaced by the dummy values that `ToTBSCertificate` uses, so linters do
+  not reject them. Unlike `ToTBSCertificate`, it keeps the certificate's real
+  subject public key unless it is an ML-DSA key, so linters can check the key
+  too.
 * **Issue MTCs from a classic CA (`TBSCertificate` → entry).** A CA's existing
   issuance software already builds `TBSCertificate`s from its certificate
   profiles. To issue the same certificate as an MTC, the CA converts the
@@ -61,8 +64,9 @@ tbsconv frommtc [-pem] [file]
   input can also be just the contents octets, as found in an `MTCLogEntry`.
 * `frommtc` converts a standalone or landmark-relative Merkle Tree
   Certificate to a `TBSCertificate`. Its signature algorithm must be
-  `id-alg-mtcProof`. The subject public key is kept unless it is an ML-DSA
-  key (see [Dummy values](#dummy-values)).
+  `id-alg-mtcProof`. The serial number, signature algorithm and issuer are
+  replaced by the same dummy values as for `fromentry`. The subject public key
+  is kept unless it is an ML-DSA key (see [Dummy values](#dummy-values)).
 
 The tool reads `file`, or standard input if `file` is omitted or `-`. The input
 can be DER or PEM. The output goes to standard output as DER, or as PEM with
@@ -104,19 +108,21 @@ when you move data between the two.
 
 ## Field mapping
 
-| TBSCertificate         | TBSCertificateLogEntry      | TBSCertificate → entry          | entry → TBSCertificate            |
-|------------------------|-----------------------------|---------------------------------|-----------------------------------|
-| `version`              | `version`                   | copied                          | copied                            |
-| `serialNumber`         | —                           | dropped                         | dummy (see below)                 |
-| `signature`            | —                           | dropped                         | `ecdsa-with-SHA256`               |
-| `issuer`               | `issuer`                    | CA ID name (dummy by default)   | dummy BR-compliant CA name        |
-| `validity`             | `validity`                  | copied                          | copied                            |
-| `subject`              | `subject`                   | copied                          | copied                            |
-| `subjectPublicKeyInfo` | `subjectPublicKeyAlgorithm` | SPKI `algorithm`                | dummy RSA or P-256 SPKI           |
-|                        | `subjectPublicKeyInfoHash`  | SHA-256 of the DER SPKI         | (discarded)                       |
-| `issuerUniqueID`       | `issuerUniqueID`            | copied                          | copied                            |
-| `subjectUniqueID`      | `subjectUniqueID`           | copied                          | copied                            |
-| `extensions`           | `extensions`                | copied                          | copied                            |
+| TBSCertificate         | TBSCertificateLogEntry      | TBSCertificate → entry          | entry → TBSCertificate            | MTC → TBSCertificate              |
+|------------------------|-----------------------------|---------------------------------|-----------------------------------|-----------------------------------|
+| `version`              | `version`                   | copied                          | copied                            | copied                            |
+| `serialNumber`         | —                           | dropped                         | dummy (see below)                 | dummy (see below)                 |
+| `signature`            | —                           | dropped                         | `ecdsa-with-SHA256`               | `ecdsa-with-SHA256`               |
+| `issuer`               | `issuer`                    | CA ID name (dummy by default)   | dummy BR-compliant CA name        | dummy BR-compliant CA name        |
+| `validity`             | `validity`                  | copied                          | copied                            | copied                            |
+| `subject`              | `subject`                   | copied                          | copied                            | copied                            |
+| `subjectPublicKeyInfo` | `subjectPublicKeyAlgorithm` | SPKI `algorithm`                | dummy RSA or P-256 SPKI           | copied, or dummy P-256 if ML-DSA  |
+|                        | `subjectPublicKeyInfoHash`  | SHA-256 of the DER SPKI         | (discarded)                       | —                                 |
+| `issuerUniqueID`       | `issuerUniqueID`            | copied                          | copied                            | copied                            |
+| `subjectUniqueID`      | `subjectUniqueID`           | copied                          | copied                            | copied                            |
+| `extensions`           | `extensions`                | copied                          | copied                            | copied                            |
+
+In the MTC column, the source is the MTC's own `TBSCertificate` field.
 
 The library copies fields byte for byte, so it never re-encodes them.
 
