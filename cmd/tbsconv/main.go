@@ -1,5 +1,6 @@
 // Command tbsconv converts between the TBSCertificate structure of RFC 5280
-// and the TBSCertificateLogEntry structure of Merkle Tree Certificates.
+// and the TBSCertificateLogEntry structure of Merkle Tree Certificates, and
+// converts Merkle Tree Certificates to TBSCertificates.
 package main
 
 import (
@@ -17,12 +18,16 @@ import (
 
 const usage = `Usage: tbsconv toentry [-issuer id] [-pem] [file]
        tbsconv fromentry [-pem] [file]
+       tbsconv frommtc [-pem] [file]
 
 Commands:
   toentry    convert a Certificate or TBSCertificate to a
              TBSCertificateLogEntry
   fromentry  convert a TBSCertificateLogEntry, or its contents octets as found
              in an MTCLogEntry, to a TBSCertificate
+  frommtc    convert a standalone or landmark-relative Merkle Tree
+             Certificate to a TBSCertificate, keeping its subject public key
+             unless it is an ML-DSA key
 
 The input is read from file, or from standard input if file is omitted or "-",
 and may be DER or PEM. The output is written to standard output.
@@ -45,7 +50,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	pemOut := flags.Bool("pem", false, "write PEM instead of DER")
 	issuer := flags.String("issuer", "", "`trust anchor ID` of the Merkle Tree CA, such as 32473.1, whose CA ID\nname becomes the log entry's issuer (toentry only; default: a dummy)")
-	if len(args) < 1 || args[0] != "toentry" && args[0] != "fromentry" {
+	if len(args) < 1 || args[0] != "toentry" && args[0] != "fromentry" && args[0] != "frommtc" {
 		flags.Usage()
 		return 2
 	}
@@ -55,7 +60,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		}
 		return 2
 	}
-	if flags.NArg() > 1 || args[0] == "fromentry" && *issuer != "" {
+	if flags.NArg() > 1 || args[0] != "toentry" && *issuer != "" {
 		flags.Usage()
 		return 2
 	}
@@ -82,6 +87,9 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		if in, err = logEntry(in); err == nil {
 			out, err = tbsconv.ToTBSCertificate(in)
 		}
+		pemType = "TBS CERTIFICATE"
+	case "frommtc":
+		out, err = tbsconv.FromMTC(in)
 		pemType = "TBS CERTIFICATE"
 	}
 	if err != nil {

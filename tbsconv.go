@@ -57,7 +57,13 @@
 // signed by a real CA. A TBSCertificateLogEntry produced with a real trust
 // anchor ID is the entry that the Merkle Tree CA logs for the certificate.
 //
-// Both functions take and return DER encodings. A TBSCertificate can be
+// [FromMTC] converts a Merkle Tree Certificate, standalone or
+// landmark-relative, to a TBSCertificate for linting. It gives the same
+// result as converting the certificate's log entry with [ToTBSCertificate],
+// except that it keeps the certificate's real subject public key unless it is
+// an ML-DSA key, which classic certificate linters do not support.
+//
+// All functions take and return DER encodings. A TBSCertificate can be
 // obtained from a parsed certificate with [crypto/x509.Certificate.RawTBSCertificate].
 // Note that an MTCLogEntry carries the contents octets of a
 // TBSCertificateLogEntry, i.e. its encoding without the outer SEQUENCE tag
@@ -65,6 +71,7 @@
 package tbsconv
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/asn1"
 	"errors"
@@ -89,6 +96,8 @@ var oidTrustAnchorID = asn1.ObjectIdentifier{1, 3, 6, 1, 5, 5, 7, 25, 3} // id-r
 var (
 	errMalformedTBSCertificate = errors.New("tbsconv: malformed TBSCertificate")
 	errMalformedLogEntry       = errors.New("tbsconv: malformed TBSCertificateLogEntry")
+	errMalformedCertificate    = errors.New("tbsconv: malformed Certificate")
+	errNotMTC                  = errors.New("tbsconv: signature algorithm is not id-alg-mtcProof")
 )
 
 // ToTBSCertificateLogEntry converts a DER-encoded TBSCertificate to a
@@ -113,9 +122,16 @@ func ToTBSCertificateLogEntryWithIssuer(tbsCertificate []byte, trustAnchorID str
 	return toTBSCertificateLogEntry(tbsCertificate, issuer)
 }
 
-func toTBSCertificateLogEntry(tbsCertificate, issuer []byte) ([]byte, error) {
+// tbsCertificateFields holds the DER encoding of each field of a
+// TBSCertificate that the conversions use. trailer holds the issuerUniqueID,
+// subjectUniqueID and extensions fields.
+type tbsCertificateFields struct {
+	version, signature, issuer, validity, subject, spki, spkiAlgorithm, trailer []byte
+}
+
+func splitTBSCertificate(tbsCertificate []byte) (*tbsCertificateFields, error) {
 	input := cryptobyte.String(tbsCertificate)
-	var body, version, validity, subject, spki cryptobyte.String
+	var body, version, signature, issuer, validity, subject, spki cryptobyte.String
 	var versionNumber int
 	switch {
 	case !input.ReadASN1(&body, cbasn1.SEQUENCE):
@@ -126,9 +142,9 @@ func toTBSCertificateLogEntry(tbsCertificate, issuer []byte) ([]byte, error) {
 		return nil, fmt.Errorf("%w: version", errMalformedTBSCertificate)
 	case !body.SkipASN1(cbasn1.INTEGER):
 		return nil, fmt.Errorf("%w: serialNumber", errMalformedTBSCertificate)
-	case !body.SkipASN1(cbasn1.SEQUENCE):
+	case !body.ReadASN1Element(&signature, cbasn1.SEQUENCE):
 		return nil, fmt.Errorf("%w: signature", errMalformedTBSCertificate)
-	case !body.SkipASN1(cbasn1.SEQUENCE):
+	case !body.ReadASN1Element(&issuer, cbasn1.SEQUENCE):
 		return nil, fmt.Errorf("%w: issuer", errMalformedTBSCertificate)
 	case !body.ReadASN1Element(&validity, cbasn1.SEQUENCE):
 		return nil, fmt.Errorf("%w: validity", errMalformedTBSCertificate)
@@ -142,10 +158,10 @@ func toTBSCertificateLogEntry(tbsCertificate, issuer []byte) ([]byte, error) {
 		return nil, fmt.Errorf("%w: %s", errMalformedTBSCertificate, field)
 	}
 
-	spkiHash := sha256.Sum256(spki)
+	spkiCopy := spki
 	var spkiBody, spkiAlgorithm cryptobyte.String
 	switch {
-	case !spki.ReadASN1(&spkiBody, cbasn1.SEQUENCE):
+	case !spkiCopy.ReadASN1(&spkiBody, cbasn1.SEQUENCE):
 		return nil, fmt.Errorf("%w: subjectPublicKeyInfo", errMalformedTBSCertificate)
 	case !spkiBody.ReadASN1Element(&spkiAlgorithm, cbasn1.SEQUENCE):
 		return nil, fmt.Errorf("%w: subjectPublicKeyInfo.algorithm", errMalformedTBSCertificate)
@@ -155,15 +171,28 @@ func toTBSCertificateLogEntry(tbsCertificate, issuer []byte) ([]byte, error) {
 		return nil, fmt.Errorf("%w: subjectPublicKeyInfo trailing data", errMalformedTBSCertificate)
 	}
 
+	return &tbsCertificateFields{version, signature, issuer, validity, subject, spki, spkiAlgorithm, trailer}, nil
+}
+
+func toTBSCertificateLogEntry(tbsCertificate, issuer []byte) ([]byte, error) {
+	f, err := splitTBSCertificate(tbsCertificate)
+	if err != nil {
+		return nil, err
+	}
+	return buildLogEntry(f, issuer)
+}
+
+func buildLogEntry(f *tbsCertificateFields, issuer []byte) ([]byte, error) {
+	spkiHash := sha256.Sum256(f.spki)
 	var b cryptobyte.Builder
 	b.AddASN1(cbasn1.SEQUENCE, func(b *cryptobyte.Builder) {
-		b.AddBytes(version)
+		b.AddBytes(f.version)
 		b.AddBytes(issuer)
-		b.AddBytes(validity)
-		b.AddBytes(subject)
-		b.AddBytes(spkiAlgorithm)
+		b.AddBytes(f.validity)
+		b.AddBytes(f.subject)
+		b.AddBytes(f.spkiAlgorithm)
 		b.AddASN1OctetString(spkiHash[:])
-		b.AddBytes(trailer)
+		b.AddBytes(f.trailer)
 	})
 	return b.Bytes()
 }
@@ -175,6 +204,64 @@ func toTBSCertificateLogEntry(tbsCertificate, issuer []byte) ([]byte, error) {
 // are dummy values, as described in the package documentation. All other
 // fields are copied unmodified.
 func ToTBSCertificate(logEntry []byte) ([]byte, error) {
+	return toTBSCertificate(logEntry, nil)
+}
+
+// FromMTC converts a DER-encoded Merkle Tree Certificate, either standalone or
+// landmark-relative, to a DER-encoded TBSCertificate.
+//
+// The certificate's signature algorithm must be id-alg-mtcProof. Its
+// signature value, the MTCProof, is not parsed or verified.
+//
+// The result is the TBSCertificate that [ToTBSCertificate] produces from the
+// TBSCertificateLogEntry that the certificate certifies, except that the
+// certificate's own subject public key info is kept, so that classic
+// certificate linters can check it. Only an ML-DSA-44, ML-DSA-65 or ML-DSA-87
+// key, the algorithms that the draft Chrome Quantum-resistant Root Program
+// (CQRP) policy allows for MTCs and that classic linters do not support, is
+// replaced by the dummy P-256 key, as in [ToTBSCertificate].
+func FromMTC(mtc []byte) ([]byte, error) {
+	input := cryptobyte.String(mtc)
+	var body, tbs, signatureAlgorithm cryptobyte.String
+	switch {
+	case !input.ReadASN1(&body, cbasn1.SEQUENCE):
+		return nil, fmt.Errorf("%w: outer SEQUENCE", errMalformedCertificate)
+	case !input.Empty():
+		return nil, fmt.Errorf("%w: trailing data", errMalformedCertificate)
+	case !body.ReadASN1Element(&tbs, cbasn1.SEQUENCE):
+		return nil, fmt.Errorf("%w: tbsCertificate", errMalformedCertificate)
+	case !body.ReadASN1Element(&signatureAlgorithm, cbasn1.SEQUENCE):
+		return nil, fmt.Errorf("%w: signatureAlgorithm", errMalformedCertificate)
+	case !body.SkipASN1(cbasn1.BIT_STRING):
+		return nil, fmt.Errorf("%w: signatureValue", errMalformedCertificate)
+	case !body.Empty():
+		return nil, fmt.Errorf("%w: unexpected trailing field", errMalformedCertificate)
+	}
+
+	f, err := splitTBSCertificate(tbs)
+	if err != nil {
+		return nil, err
+	}
+	if !bytes.Equal(signatureAlgorithm, mtcProofAlgorithm) || !bytes.Equal(f.signature, mtcProofAlgorithm) {
+		return nil, errNotMTC
+	}
+
+	// The issuer of an MTC is its CA ID name, so this is the log entry that
+	// the Merkle Tree CA logged.
+	logEntry, err := buildLogEntry(f, f.issuer)
+	if err != nil {
+		return nil, err
+	}
+	spki := f.spki
+	if isMLDSAAlgorithm(f.spkiAlgorithm) {
+		spki = nil
+	}
+	return toTBSCertificate(logEntry, spki)
+}
+
+// toTBSCertificate converts a log entry to a TBSCertificate with the given
+// subjectPublicKeyInfo, or a dummy one if spki is nil.
+func toTBSCertificate(logEntry, spki []byte) ([]byte, error) {
 	input := cryptobyte.String(logEntry)
 	var body, version, validity, subject, spkiAlgorithm cryptobyte.String
 	var versionNumber int
@@ -206,6 +293,9 @@ func ToTBSCertificate(logEntry []byte) ([]byte, error) {
 	serial := sha256.Sum256(logEntry)
 	serial[0] = serial[0]&0x7f | 0x40
 
+	if spki == nil {
+		spki = dummySubjectPublicKeyInfo(spkiAlgorithm)
+	}
 	var b cryptobyte.Builder
 	b.AddASN1(cbasn1.SEQUENCE, func(b *cryptobyte.Builder) {
 		b.AddBytes(version)
@@ -216,7 +306,7 @@ func ToTBSCertificate(logEntry []byte) ([]byte, error) {
 		b.AddBytes(dummyTBSCertificateIssuer)
 		b.AddBytes(validity)
 		b.AddBytes(subject)
-		b.AddBytes(dummySubjectPublicKeyInfo(spkiAlgorithm))
+		b.AddBytes(spki)
 		b.AddBytes(trailer)
 	})
 	return b.Bytes()
