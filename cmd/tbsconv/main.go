@@ -18,7 +18,7 @@ import (
 
 const usage = `Usage: tbsconv toentry [-issuer id] [-pem] [file]
        tbsconv fromentry [-pem] [file]
-       tbsconv frommtc [-pem] [file]
+       tbsconv frommtc [-preserve-pqc] [-pem] [file]
 
 Commands:
   toentry    convert a Certificate or TBSCertificate to a
@@ -27,7 +27,7 @@ Commands:
              in an MTCLogEntry, to a TBSCertificate
   frommtc    convert a standalone or landmark-relative Merkle Tree
              Certificate to a TBSCertificate, keeping its subject public key
-             unless it is an ML-DSA key
+             unless it is an ML-DSA key (or always, with -preserve-pqc)
 
 The input is read from file, or from standard input if file is omitted or "-",
 and may be DER or PEM. The output is written to standard output.
@@ -50,6 +50,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	pemOut := flags.Bool("pem", false, "write PEM instead of DER")
 	issuer := flags.String("issuer", "", "`trust anchor ID` of the Merkle Tree CA, such as 32473.1, whose CA ID\nname becomes the log entry's issuer (toentry only; default: a dummy)")
+	preservePQC := flags.Bool("preserve-pqc", false, "keep ML-DSA subject public keys instead of replacing them with a dummy\nP-256 key (frommtc only)")
 	if len(args) < 1 || args[0] != "toentry" && args[0] != "fromentry" && args[0] != "frommtc" {
 		flags.Usage()
 		return 2
@@ -60,7 +61,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		}
 		return 2
 	}
-	if flags.NArg() > 1 || args[0] != "toentry" && *issuer != "" {
+	if flags.NArg() > 1 || args[0] != "toentry" && *issuer != "" || args[0] != "frommtc" && *preservePQC {
 		flags.Usage()
 		return 2
 	}
@@ -89,7 +90,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		}
 		pemType = "TBS CERTIFICATE"
 	case "frommtc":
-		out, err = tbsconv.FromMTC(in)
+		out, err = tbsconv.FromMTC(in, *preservePQC)
 		pemType = "TBS CERTIFICATE"
 	}
 	if err != nil {

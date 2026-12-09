@@ -892,42 +892,44 @@ func TestFromMTC(t *testing.T) {
 		{"id-ml-dsa-87", sequence(algorithm(oidMLDSA87), key), false},
 	}
 	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			mtc := newTestMTC(t, tbs, test.spki)
-			got, err := FromMTC(mtc)
-			if err != nil {
-				t.Fatal(err)
-			}
+		for _, preservePQC := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/preservePQCKeys=%t", test.name, preservePQC), func(t *testing.T) {
+				mtc := newTestMTC(t, tbs, test.spki)
+				got, err := FromMTC(mtc, preservePQC)
+				if err != nil {
+					t.Fatal(err)
+				}
 
-			// The result is the conversion of the logged entry, except for
-			// the public key.
-			entry, err := toTBSCertificateLogEntry(elements(t, mtc)[0], elements(t, elements(t, mtc)[0])[3])
-			if err != nil {
-				t.Fatal(err)
-			}
-			want, err := ToTBSCertificate(entry)
-			if err != nil {
-				t.Fatal(err)
-			}
-			gotElems, wantElems := elements(t, got), elements(t, want)
-			wantSPKI := wantElems[6]
-			if test.keep {
-				wantSPKI = test.spki
-			}
-			if !bytes.Equal(gotElems[6], wantSPKI) {
-				t.Errorf("subjectPublicKeyInfo = %x, want %x", gotElems[6], wantSPKI)
-			}
-			if !bytes.Equal(splice(gotElems, 6, nil), splice(wantElems, 6, nil)) {
-				t.Errorf("FromMTC = %x, want %x with subjectPublicKeyInfo %x", got, want, wantSPKI)
-			}
-		})
+				// The result is the conversion of the logged entry, except for
+				// the public key.
+				entry, err := toTBSCertificateLogEntry(elements(t, mtc)[0], elements(t, elements(t, mtc)[0])[3])
+				if err != nil {
+					t.Fatal(err)
+				}
+				want, err := ToTBSCertificate(entry)
+				if err != nil {
+					t.Fatal(err)
+				}
+				gotElems, wantElems := elements(t, got), elements(t, want)
+				wantSPKI := wantElems[6]
+				if test.keep || preservePQC {
+					wantSPKI = test.spki
+				}
+				if !bytes.Equal(gotElems[6], wantSPKI) {
+					t.Errorf("subjectPublicKeyInfo = %x, want %x", gotElems[6], wantSPKI)
+				}
+				if !bytes.Equal(splice(gotElems, 6, nil), splice(wantElems, 6, nil)) {
+					t.Errorf("FromMTC = %x, want %x with subjectPublicKeyInfo %x", got, want, wantSPKI)
+				}
+			})
+		}
 	}
 }
 
 func TestFromMTCLintable(t *testing.T) {
 	cert := newTestCertificate(t)
 	tbs, _ := testElements(t)
-	got, err := FromMTC(newTestMTC(t, tbs, cert.RawSubjectPublicKeyInfo))
+	got, err := FromMTC(newTestMTC(t, tbs, cert.RawSubjectPublicKeyInfo), false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -958,7 +960,7 @@ func TestFromMTCMalformed(t *testing.T) {
 		"malformed TBSCertificate":   sequence(splice(mtcTBS, 6), cert[1], cert[2]),
 		"classic certificate":        newTestCertificate(t).Raw,
 	} {
-		if _, err := FromMTC(input); err == nil {
+		if _, err := FromMTC(input, false); err == nil {
 			t.Errorf("FromMTC(%s) succeeded, want error", name)
 		}
 	}
