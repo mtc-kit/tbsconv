@@ -61,12 +61,12 @@ func ExampleFromMTC() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	tbs, err := tbsconv.FromMTC(mtc)
+	tbs, err := tbsconv.FromMTC(mtc, false)
 	if err != nil {
 		log.Fatal(err)
 	}
-	// tbs keeps the certificate's public key unless it is an ML-DSA key, and
-	// can be wrapped in a Certificate with a placeholder signature and
+	// tbs keeps the certificate's public key unless it is an ML-DSA key
+	// (pass true to keep ML-DSA keys too), and can be wrapped in a Certificate with a placeholder signature and
 	// passed to a certificate linter.
 	_ = tbs
 }

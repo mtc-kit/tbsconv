@@ -23,8 +23,8 @@ Convert between TBSCertificate and TBSCertificateLogEntry
   certificate's log entry: the serial number, signature algorithm and issuer
   are replaced by the dummy values that `ToTBSCertificate` uses, so linters do
   not reject them. Unlike `ToTBSCertificate`, it keeps the certificate's real
-  subject public key unless it is an ML-DSA key, so linters can check the key
-  too.
+  subject public key, so linters can check the key too. ML-DSA keys are
+  replaced by a dummy key unless `preservePQCKeys` is true.
 * **Issue MTCs from a classic CA (`TBSCertificate` → entry).** A CA's existing
   issuance software already builds `TBSCertificate`s from its certificate
   profiles. To issue the same certificate as an MTC, the CA converts the
@@ -53,7 +53,7 @@ go install github.com/mtc-kit/tbsconv/cmd/tbsconv@latest
 ```
 tbsconv toentry [-issuer id] [-pem] [file]
 tbsconv fromentry [-pem] [file]
-tbsconv frommtc [-pem] [file]
+tbsconv frommtc [-preserve-pqc] [-pem] [file]
 ```
 
 * `toentry` converts a `Certificate` or `TBSCertificate` to a
@@ -67,6 +67,7 @@ tbsconv frommtc [-pem] [file]
   `id-alg-mtcProof`. The serial number, signature algorithm and issuer are
   replaced by the same dummy values as for `fromentry`. The subject public key
   is kept unless it is an ML-DSA key (see [Dummy values](#dummy-values)).
+  With `-preserve-pqc`, ML-DSA keys are kept too.
 
 The tool reads `file`, or standard input if `file` is omitted or `-`. The input
 can be DER or PEM. The output goes to standard output as DER, or as PEM with
@@ -97,8 +98,12 @@ entry, err = tbsconv.ToTBSCertificateLogEntryWithIssuer(cert.RawTBSCertificate, 
 // TBSCertificateLogEntry -> TBSCertificate
 tbs, err := tbsconv.ToTBSCertificate(entry)
 
-// Merkle Tree Certificate (standalone or landmark-relative) -> TBSCertificate
-tbs, err = tbsconv.FromMTC(mtcDER)
+// Merkle Tree Certificate (standalone or landmark-relative) -> TBSCertificate,
+// replacing an ML-DSA subject public key with a dummy P-256 key
+tbs, err = tbsconv.FromMTC(mtcDER, false)
+
+// The same, but keeping an ML-DSA subject public key
+tbs, err = tbsconv.FromMTC(mtcDER, true)
 ```
 
 All functions take and return complete DER encodings. In an `MTCLogEntry`,
@@ -157,7 +162,9 @@ The library copies fields byte for byte, so it never re-encodes them.
   ML-DSA-65 or ML-DSA-87 key. The MTC draft does not restrict key algorithms,
   but these are the ones that the draft Chrome Quantum-resistant Root Program
   (CQRP) policy allows for MTCs, and classic linters do not support them. Such
-  a key is replaced by the dummy P-256 key described above.
+  a key is replaced by the dummy P-256 key described above, unless
+  `preservePQCKeys` is true (`-preserve-pqc` on the command line), for linters
+  that can check ML-DSA keys.
 * **Serial number in a `TBSCertificate`.** The serial number is a positive
   16-octet integer taken from the SHA-256 hash of the log entry. As a result,
   the output is deterministic and distinct entries get distinct serial numbers.

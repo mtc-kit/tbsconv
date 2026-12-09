@@ -228,12 +228,13 @@ func ToTBSCertificate(logEntry []byte) ([]byte, error) {
 //     "C=XX, O=Dummy Organization, CN=Dummy Merkle Tree CA", which meets the
 //     CA/Browser Forum Baseline Requirements for a CA certificate subject.
 //
-// The subjectPublicKeyInfo is kept, so that classic certificate linters can
-// check it. Only an ML-DSA-44, ML-DSA-65 or ML-DSA-87 key, the algorithms
-// that the draft Chrome Quantum-resistant Root Program (CQRP) policy allows
-// for MTCs and that classic linters do not support, is replaced by the dummy
-// P-256 key, as in [ToTBSCertificate].
-func FromMTC(mtc []byte) ([]byte, error) {
+// The subjectPublicKeyInfo is kept, so that certificate linters can check it.
+// If preservePQCKeys is false, an ML-DSA-44, ML-DSA-65 or ML-DSA-87 key, the
+// algorithms that the draft Chrome Quantum-resistant Root Program (CQRP)
+// policy allows for MTCs and that classic linters do not support, is replaced
+// by the dummy P-256 key, as in [ToTBSCertificate]. If preservePQCKeys is
+// true, such a key is kept too, for linters that can check it.
+func FromMTC(mtc []byte, preservePQCKeys bool) ([]byte, error) {
 	input := cryptobyte.String(mtc)
 	var body, tbs, signatureAlgorithm cryptobyte.String
 	switch {
@@ -266,7 +267,7 @@ func FromMTC(mtc []byte) ([]byte, error) {
 		return nil, err
 	}
 	spki := f.spki
-	if isMLDSAAlgorithm(f.spkiAlgorithm) {
+	if !preservePQCKeys && isMLDSAAlgorithm(f.spkiAlgorithm) {
 		spki = nil
 	}
 	return toTBSCertificate(logEntry, spki)

@@ -9,6 +9,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/asn1"
 	"encoding/pem"
+	"fmt"
 	"math/big"
 	"os"
 	"path/filepath"
@@ -190,8 +191,9 @@ func TestFromEntry(t *testing.T) {
 }
 
 // testMTC returns a Merkle Tree Certificate with the contents of
-// testCertificate and a placeholder MTCProof.
-func testMTC(t *testing.T) []byte {
+// testCertificate and a placeholder MTCProof. If spki is not nil, it replaces
+// the subjectPublicKeyInfo.
+func testMTC(t *testing.T, spki []byte) []byte {
 	t.Helper()
 	cert := testCertificate(t)
 	var b cryptobyte.Builder
@@ -209,6 +211,15 @@ func testMTC(t *testing.T) []byte {
 		t.Fatal("cannot read test TBSCertificate fields")
 	}
 	rest = body
+	if spki != nil {
+		var validity, subject cryptobyte.String
+		if !body.ReadASN1Element(&validity, cbasn1.SEQUENCE) ||
+			!body.ReadASN1Element(&subject, cbasn1.SEQUENCE) ||
+			!body.SkipASN1(cbasn1.SEQUENCE) {
+			t.Fatal("cannot read test TBSCertificate fields")
+		}
+		rest = append(append(append(append([]byte{}, validity...), subject...), spki...), body...)
+	}
 	// The CA ID name for trust anchor ID 32473.1.
 	issuer := []byte{0x30, 0x14, 0x31, 0x12, 0x30, 0x10, 0x06, 0x08, 0x2b, 0x06, 0x01, 0x05, 0x05, 0x07, 0x19, 0x03, 0x0d, 0x04, 0x81, 0xfd, 0x59, 0x01}
 	b = cryptobyte.Builder{}
@@ -227,8 +238,8 @@ func testMTC(t *testing.T) []byte {
 }
 
 func TestFromMTC(t *testing.T) {
-	mtc := testMTC(t)
-	want, err := tbsconv.FromMTC(mtc)
+	mtc := testMTC(t, nil)
+	want, err := tbsconv.FromMTC(mtc, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -241,6 +252,26 @@ func TestFromMTC(t *testing.T) {
 	}, want)
 }
 
+func TestFromMTCPreservePQC(t *testing.T) {
+	// An id-ml-dsa-44 SubjectPublicKeyInfo with a placeholder key.
+	spki := []byte{0x30, 0x12, 0x30, 0x0b, 0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x03, 0x11, 0x03, 0x03, 0x00, 0x01, 0x02}
+	mtc := testMTC(t, spki)
+	for _, preserve := range []bool{false, true} {
+		want, err := tbsconv.FromMTC(mtc, preserve)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if bytes.Contains(want, spki) != preserve {
+			t.Fatalf("FromMTC(mtc, %t) = %x, want ML-DSA key kept = %t", preserve, want, preserve)
+		}
+		args := []string{"frommtc"}
+		if preserve {
+			args = append(args, "-preserve-pqc")
+		}
+		checkOutput(t, map[string]testCase{fmt.Sprint(args): {mtc, args}}, want)
+	}
+}
+
 func TestPEMOutput(t *testing.T) {
 	cert := testCertificate(t)
 	entry, err := tbsconv.ToTBSCertificateLogEntry(cert.RawTBSCertificate)
@@ -251,8 +282,8 @@ func TestPEMOutput(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mtc := testMTC(t)
-	mtcTBS, err := tbsconv.FromMTC(mtc)
+	mtc := testMTC(t, nil)
+	mtcTBS, err := tbsconv.FromMTC(mtc, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -294,6 +325,8 @@ func TestUsage(t *testing.T) {
 		{"fromentry", "-issuer", "32473.1"},
 		{"frommtc", "-issuer", "32473.1"},
 		{"frommtc", "a", "b"},
+		{"toentry", "-preserve-pqc"},
+		{"fromentry", "-preserve-pqc"},
 	} {
 		out, stderr, status := runTool(cert.Raw, args...)
 		if status != 2 || len(out) != 0 || !strings.Contains(stderr, "Usage:") {
