@@ -46,15 +46,15 @@ func parseLogEntry(t testing.TB, der []byte) logEntryFields {
 	return logEntryFields{version, issuer, validity, subject, alg, hash, body}
 }
 
-// newTestCertificate returns a certificate whose subject key (P-384) differs
-// from the dummy one (P-256).
+// newTestCertificate returns a certificate whose subject key (P-256) differs
+// from the dummy one (P-384).
 func newTestCertificate(t testing.TB) *x509.Certificate {
 	t.Helper()
 	caKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
-	leafKey, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+	leafKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -263,8 +263,8 @@ func TestToTBSCertificate(t *testing.T) {
 	if cert.SerialNumber.Sign() <= 0 || len(cert.SerialNumber.Bytes()) != 16 {
 		t.Errorf("serial number = %x, want a positive 16-octet value", cert.SerialNumber)
 	}
-	if cert.SignatureAlgorithm != x509.ECDSAWithSHA256 {
-		t.Errorf("signature algorithm = %v, want %v", cert.SignatureAlgorithm, x509.ECDSAWithSHA256)
+	if cert.SignatureAlgorithm != x509.ECDSAWithSHA384 {
+		t.Errorf("signature algorithm = %v, want %v", cert.SignatureAlgorithm, x509.ECDSAWithSHA384)
 	}
 	if !bytes.Equal(cert.RawIssuer, dummyTBSCertificateIssuer) {
 		t.Errorf("issuer = %v, want the dummy issuer", cert.Issuer)
@@ -324,8 +324,8 @@ func TestDummySubjectPublicKeyInfo(t *testing.T) {
 				}
 			} else {
 				pub, ok := cert.PublicKey.(*ecdsa.PublicKey)
-				if !ok || pub.Curve != elliptic.P256() {
-					t.Fatalf("public key = %T, want a P-256 *ecdsa.PublicKey", cert.PublicKey)
+				if !ok || pub.Curve != elliptic.P384() {
+					t.Fatalf("public key = %T, want a P-384 *ecdsa.PublicKey", cert.PublicKey)
 				}
 				if !bytes.Equal(cert.RawSubjectPublicKeyInfo, dummyECDSASubjectPublicKeyInfo) {
 					t.Errorf("subjectPublicKeyInfo = %x, want the dummy ECDSA key", cert.RawSubjectPublicKeyInfo)
@@ -881,7 +881,7 @@ func TestFromMTC(t *testing.T) {
 		spki []byte
 		keep bool
 	}{
-		{"P-384", tbs[6], true},
+		{"P-256", tbs[6], true},
 		{"rsaEncryption", dummyRSASubjectPublicKeyInfo, true},
 		{"P-224", ecKey(asn1.ObjectIdentifier{1, 3, 132, 0, 33}), true},
 		{"id-RSASSA-PSS", sequence(algorithm(oidRSASSAPSS), key), true},
@@ -937,7 +937,7 @@ func TestFromMTCLintable(t *testing.T) {
 	if !parsed.PublicKey.(*ecdsa.PublicKey).Equal(cert.PublicKey) {
 		t.Errorf("public key = %v, want %v", parsed.PublicKey, cert.PublicKey)
 	}
-	if !bytes.Equal(parsed.RawIssuer, dummyTBSCertificateIssuer) || parsed.SignatureAlgorithm != x509.ECDSAWithSHA256 {
+	if !bytes.Equal(parsed.RawIssuer, dummyTBSCertificateIssuer) || parsed.SignatureAlgorithm != x509.ECDSAWithSHA384 {
 		t.Errorf("issuer = %v, signature algorithm = %v, want the dummy values", parsed.Issuer, parsed.SignatureAlgorithm)
 	}
 }

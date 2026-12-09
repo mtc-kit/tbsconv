@@ -12,7 +12,7 @@ var (
 	oidCountryName      = asn1.ObjectIdentifier{2, 5, 4, 6}
 	oidOrganizationName = asn1.ObjectIdentifier{2, 5, 4, 10}
 	oidCommonName       = asn1.ObjectIdentifier{2, 5, 4, 3}
-	oidECDSAWithSHA256  = asn1.ObjectIdentifier{1, 2, 840, 10045, 4, 3, 2}
+	oidECDSAWithSHA384  = asn1.ObjectIdentifier{1, 2, 840, 10045, 4, 3, 3}
 	oidRSAEncryption    = asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 1, 1}
 	oidRSASSAPSS        = asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 1, 10}
 	oidMLDSA44          = asn1.ObjectIdentifier{2, 16, 840, 1, 101, 3, 4, 3, 17}
@@ -44,10 +44,11 @@ var (
 // well-known or trivially small private key, they do not trip linters that
 // check for weak or compromised keys, yet no one can sign with them.
 const (
-	// A P-256 id-ecPublicKey SubjectPublicKeyInfo.
+	// A P-384 id-ecPublicKey SubjectPublicKeyInfo.
 	dummyECDSASubjectPublicKeyInfoBase64 = "" +
-		"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEHqsIE/BBTLF3zRosM/oq9kT7pWMW" +
-		"wuVIsRXuWgCf8Rde6t6GVZjirAGk2VUEdF4+m950GKaykH0nE2XL3rf/BA=="
+		"MHYwEAYHKoZIzj0CAQYFK4EEACIDYgAEKwckdDKQrUl3JaVJ3uO7qpUYZpMpXOdw" +
+		"IvOU3PncKT6EAer1hhFR3mYAOjkaW6KDQW2yGdl8eZiRXox1zVa6IAoOGLfempUq" +
+		"OMv50JPtcRWA4qt8Np76kbBc4FtZNpe8"
 	// A 2048-bit rsaEncryption SubjectPublicKeyInfo with exponent 65537.
 	dummyRSASubjectPublicKeyInfoBase64 = "" +
 		"MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAztpKWtpo+qjfTw1pn1zy" +
@@ -108,12 +109,12 @@ func buildDummyTBSCertificateIssuer() []byte {
 	return b.BytesOrPanic()
 }
 
-// buildDummySignatureAlgorithm returns the ecdsa-with-SHA256
+// buildDummySignatureAlgorithm returns the ecdsa-with-SHA384
 // AlgorithmIdentifier, with the parameters omitted as required by RFC 5758.
 func buildDummySignatureAlgorithm() []byte {
 	var b cryptobyte.Builder
 	b.AddASN1(cbasn1.SEQUENCE, func(b *cryptobyte.Builder) {
-		b.AddASN1ObjectIdentifier(oidECDSAWithSHA256)
+		b.AddASN1ObjectIdentifier(oidECDSAWithSHA384)
 	})
 	return b.BytesOrPanic()
 }
