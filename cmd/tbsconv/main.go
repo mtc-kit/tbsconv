@@ -50,7 +50,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	pemOut := flags.Bool("pem", false, "write PEM instead of DER")
 	issuer := flags.String("issuer", "", "`trust anchor ID` of the Merkle Tree CA, such as 32473.1, whose CA ID\nname becomes the log entry's issuer (toentry only; default: a dummy)")
-	preservePQC := flags.Bool("preserve-pqc", false, "keep ML-DSA subject public keys instead of replacing them with a dummy\nP-256 key (frommtc only)")
+	preservePQC := flags.Bool("preserve-pqc", false, "keep ML-DSA subject public keys instead of replacing them with a dummy\nP-384 key (frommtc only)")
 	if len(args) < 1 || args[0] != "toentry" && args[0] != "fromentry" && args[0] != "frommtc" {
 		flags.Usage()
 		return 2

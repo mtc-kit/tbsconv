@@ -35,12 +35,12 @@
 //   - serialNumber and signature are dropped when converting to a
 //     TBSCertificateLogEntry. When converting to a TBSCertificate, the serial
 //     number is a positive 16-octet value derived from a SHA-256 hash of the
-//     log entry, and the signature algorithm is ecdsa-with-SHA256.
+//     log entry, and the signature algorithm is ecdsa-with-SHA384.
 //   - subjectPublicKeyInfo is replaced by its algorithm and SHA-256 hash when
 //     converting to a TBSCertificateLogEntry. As the log entry only has the
 //     hash, converting to a TBSCertificate yields a dummy public key: a
 //     2048-bit RSA key if the subjectPublicKeyAlgorithm is rsaEncryption or
-//     id-RSASSA-PSS, or a P-256 key otherwise. Both keys were generated
+//     id-RSASSA-PSS, or a P-384 key otherwise. Both keys were generated
 //     randomly and their private keys discarded, so they pass linters that
 //     check for weak or known keys.
 //   - issuer is replaced by a name that meets the rules of the target
@@ -223,7 +223,7 @@ func ToTBSCertificate(logEntry []byte) ([]byte, error) {
 //
 //   - serialNumber, which holds the log number and index, becomes a positive
 //     16-octet value derived from a SHA-256 hash of that log entry.
-//   - signature, id-alg-mtcProof, becomes ecdsa-with-SHA256.
+//   - signature, id-alg-mtcProof, becomes ecdsa-with-SHA384.
 //   - issuer, the Merkle Tree CA's CA ID name, becomes the dummy name
 //     "C=XX, O=Dummy Organization, CN=Dummy Merkle Tree CA", which meets the
 //     CA/Browser Forum Baseline Requirements for a CA certificate subject.
@@ -232,7 +232,7 @@ func ToTBSCertificate(logEntry []byte) ([]byte, error) {
 // If preservePQCKeys is false, an ML-DSA-44, ML-DSA-65 or ML-DSA-87 key, the
 // algorithms that the draft Chrome Quantum-resistant Root Program (CQRP)
 // policy allows for MTCs and that classic linters do not support, is replaced
-// by the dummy P-256 key, as in [ToTBSCertificate]. If preservePQCKeys is
+// by the dummy P-384 key, as in [ToTBSCertificate]. If preservePQCKeys is
 // true, such a key is kept too, for linters that can check it.
 func FromMTC(mtc []byte, preservePQCKeys bool) ([]byte, error) {
 	input := cryptobyte.String(mtc)

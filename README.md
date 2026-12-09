@@ -99,7 +99,7 @@ entry, err = tbsconv.ToTBSCertificateLogEntryWithIssuer(cert.RawTBSCertificate, 
 tbs, err := tbsconv.ToTBSCertificate(entry)
 
 // Merkle Tree Certificate (standalone or landmark-relative) -> TBSCertificate,
-// replacing an ML-DSA subject public key with a dummy P-256 key
+// replacing an ML-DSA subject public key with a dummy P-384 key
 tbs, err = tbsconv.FromMTC(mtcDER, false)
 
 // The same, but keeping an ML-DSA subject public key
@@ -117,11 +117,11 @@ when you move data between the two.
 |------------------------|-----------------------------|---------------------------------|-----------------------------------|-----------------------------------|
 | `version`              | `version`                   | copied                          | copied                            | copied                            |
 | `serialNumber`         | —                           | dropped                         | dummy (see below)                 | dummy (see below)                 |
-| `signature`            | —                           | dropped                         | `ecdsa-with-SHA256`               | `ecdsa-with-SHA256`               |
+| `signature`            | —                           | dropped                         | `ecdsa-with-SHA384`               | `ecdsa-with-SHA384`               |
 | `issuer`               | `issuer`                    | CA ID name (dummy by default)   | dummy BR-compliant CA name        | dummy BR-compliant CA name        |
 | `validity`             | `validity`                  | copied                          | copied                            | copied                            |
 | `subject`              | `subject`                   | copied                          | copied                            | copied                            |
-| `subjectPublicKeyInfo` | `subjectPublicKeyAlgorithm` | SPKI `algorithm`                | dummy RSA or P-256 SPKI           | copied, or dummy P-256 if ML-DSA  |
+| `subjectPublicKeyInfo` | `subjectPublicKeyAlgorithm` | SPKI `algorithm`                | dummy RSA or P-384 SPKI           | copied, or dummy P-384 if ML-DSA  |
 |                        | `subjectPublicKeyInfoHash`  | SHA-256 of the DER SPKI         | (discarded)                       | —                                 |
 | `issuerUniqueID`       | `issuerUniqueID`            | copied                          | copied                            | copied                            |
 | `subjectUniqueID`      | `subjectUniqueID`           | copied                          | copied                            | copied                            |
@@ -151,7 +151,7 @@ The library copies fields byte for byte, so it never re-encodes them.
   of the key, so the library uses a dummy key that works with classic
   certificate linters. If the log entry's `subjectPublicKeyAlgorithm` is
   `rsaEncryption` or `id-RSASSA-PSS`, the key is a 2048-bit `rsaEncryption` key
-  with exponent 65537. Otherwise, it is a P-256 `id-ecPublicKey` key. Both keys were
+  with exponent 65537. Otherwise, it is a P-384 `id-ecPublicKey` key. Both keys were
   generated randomly for this library and their private keys were discarded,
   so they pass linters that check for weak or compromised keys, such as those
   integrated by [pkimetal](https://github.com/pkimetal/pkimetal). The original
@@ -162,7 +162,7 @@ The library copies fields byte for byte, so it never re-encodes them.
   ML-DSA-65 or ML-DSA-87 key. The MTC draft does not restrict key algorithms,
   but these are the ones that the draft Chrome Quantum-resistant Root Program
   (CQRP) policy allows for MTCs, and classic linters do not support them. Such
-  a key is replaced by the dummy P-256 key described above, unless
+  a key is replaced by the dummy P-384 key described above, unless
   `preservePQCKeys` is true (`-preserve-pqc` on the command line), for linters
   that can check ML-DSA keys.
 * **Serial number in a `TBSCertificate`.** The serial number is a positive
@@ -171,7 +171,7 @@ The library copies fields byte for byte, so it never re-encodes them.
   For an MTC, the log entry is the one that the certificate certifies, so
   `FromMTC` gives the same serial number as `ToTBSCertificate` on that entry.
 * **Signature algorithm in a `TBSCertificate`.** The library uses
-  `ecdsa-with-SHA256` with the parameters omitted.
+  `ecdsa-with-SHA384` with the parameters omitted.
 
 ## Caveats
 
