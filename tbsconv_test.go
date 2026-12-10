@@ -965,3 +965,93 @@ func TestFromMTCMalformed(t *testing.T) {
 		}
 	}
 }
+
+func TestFromMTCSubjectKeyIdentifier(t *testing.T) {
+	tbs, _ := testElements(t)
+	mldsaKey := make([]byte, 1312)
+	if _, err := rand.Read(mldsaKey); err != nil {
+		t.Fatal(err)
+	}
+	var b cryptobyte.Builder
+	b.AddASN1(cbasn1.SEQUENCE, func(b *cryptobyte.Builder) {
+		b.AddASN1(cbasn1.SEQUENCE, func(b *cryptobyte.Builder) {
+			b.AddASN1ObjectIdentifier(oidMLDSA44)
+		})
+		b.AddASN1BitString(mldsaKey)
+	})
+	mldsaSPKI := b.BytesOrPanic()
+	ecKey, _ := subjectPublicKey(dummyECDSASubjectPublicKeyInfo)
+
+	// The test certificate's extensions, to which a subjectKeyIdentifier is
+	// added.
+	s := cryptobyte.String(tbs[7])
+	var otherExtensions cryptobyte.String
+	if !s.ReadASN1(&otherExtensions, tagExtensions) {
+		t.Fatal("cannot parse test extensions")
+	}
+	withSKI := func(keyIdentifier []byte, critical bool) []byte {
+		var b cryptobyte.Builder
+		b.AddASN1(tagExtensions, func(b *cryptobyte.Builder) {
+			b.AddASN1(cbasn1.SEQUENCE, func(b *cryptobyte.Builder) {
+				for _, ext := range elements(t, otherExtensions) {
+					b.AddBytes(ext)
+				}
+				b.AddASN1(cbasn1.SEQUENCE, func(b *cryptobyte.Builder) {
+					b.AddASN1ObjectIdentifier(oidSubjectKeyIdentifier)
+					if critical {
+						b.AddASN1Boolean(true)
+					}
+					b.AddASN1(cbasn1.OCTET_STRING, func(b *cryptobyte.Builder) {
+						b.AddASN1OctetString(keyIdentifier)
+					})
+				})
+			})
+		})
+		return b.BytesOrPanic()
+	}
+
+	type testCase struct {
+		name           string
+		spki           []byte
+		preservePQC    bool
+		critical       bool
+		keyIdentifier  []byte
+		wantIdentifier []byte
+	}
+	var tests []testCase
+	names := []string{
+		"RFC 5280 method 1", "RFC 5280 method 2",
+		"RFC 7093 method 1", "RFC 7093 method 2", "RFC 7093 method 3",
+		"RFC 7093 method 4 SHA-1", "RFC 7093 method 4 SHA-256",
+		"RFC 7093 method 4 SHA-384", "RFC 7093 method 4 SHA-512",
+	}
+	for i, method := range keyIdentifierMethods {
+		ski := method(mldsaSPKI, mldsaKey)
+		tests = append(tests,
+			testCase{names[i], mldsaSPKI, false, false, ski, method(dummyECDSASubjectPublicKeyInfo, ecKey)},
+			testCase{names[i] + " critical", mldsaSPKI, false, true, ski, method(dummyECDSASubjectPublicKeyInfo, ecKey)},
+			testCase{names[i] + " preservePQCKeys", mldsaSPKI, true, false, ski, ski},
+		)
+	}
+	unknown := bytes.Repeat([]byte{0x42}, 20)
+	classicKey, _ := subjectPublicKey(tbs[6])
+	classicSKI := keyIdentifierMethods[0](tbs[6], classicKey)
+	tests = append(tests,
+		testCase{"unknown method", mldsaSPKI, false, false, unknown, unknown},
+		testCase{"classic key", tbs[6], false, false, classicSKI, classicSKI},
+	)
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			mtcTBS := append(append([][]byte{}, tbs[:7]...), withSKI(test.keyIdentifier, test.critical))
+			got, err := FromMTC(newTestMTC(t, mtcTBS, test.spki), test.preservePQC)
+			if err != nil {
+				t.Fatal(err)
+			}
+			gotElems := elements(t, got)
+			if want := withSKI(test.wantIdentifier, test.critical); !bytes.Equal(gotElems[7], want) {
+				t.Errorf("extensions = %x, want %x", gotElems[7], want)
+			}
+		})
+	}
+}

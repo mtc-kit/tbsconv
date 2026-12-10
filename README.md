@@ -125,7 +125,7 @@ when you move data between the two.
 |                        | `subjectPublicKeyInfoHash`  | SHA-256 of the DER SPKI         | (discarded)                       | —                                 |
 | `issuerUniqueID`       | `issuerUniqueID`            | copied                          | copied                            | copied                            |
 | `subjectUniqueID`      | `subjectUniqueID`           | copied                          | copied                            | copied                            |
-| `extensions`           | `extensions`                | copied                          | copied                            | copied                            |
+| `extensions`           | `extensions`                | copied                          | copied                            | copied, with SKI recomputed if ML-DSA key replaced |
 
 In the MTC column, the source is the MTC's own `TBSCertificate` field.
 
@@ -165,6 +165,18 @@ The library copies fields byte for byte, so it never re-encodes them.
   a key is replaced by the dummy P-384 key described above, unless
   `preservePQCKeys` is true (`-preserve-pqc` on the command line), for linters
   that can check ML-DSA keys.
+* **Subject key identifier in a `TBSCertificate` converted from an MTC.** When
+  `FromMTC` replaces an ML-DSA key, it finds the method that computes the
+  `subjectKeyIdentifier` extension's key identifier from the ML-DSA key. It
+  then replaces the key identifier with the result of the same method on the
+  dummy key, so linters such as pkilint report the method that the
+  certificate uses. The known methods are methods 1 and 2 of
+  [RFC 5280](https://www.rfc-editor.org/rfc/rfc5280#section-4.2.1.2) and
+  methods 1 to 4 of [RFC 7093](https://www.rfc-editor.org/rfc/rfc7093#section-2).
+  For method 4, the hash can be SHA-1, SHA-256, SHA-384 or SHA-512. A key
+  identifier computed by any other method is kept unchanged. A
+  `TBSCertificate` converted from a log entry keeps its key identifier
+  unchanged, because the log entry does not carry the key.
 * **Serial number in a `TBSCertificate`.** The serial number is a positive
   16-octet integer taken from the SHA-256 hash of the log entry. As a result,
   the output is deterministic and distinct entries get distinct serial numbers.

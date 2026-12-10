@@ -63,7 +63,8 @@
 // the serial number, signature algorithm and issuer are replaced by the dummy
 // values above. The difference is that it keeps the certificate's real
 // subject public key unless it is an ML-DSA key, which classic certificate
-// linters do not support.
+// linters do not support. When it replaces an ML-DSA key, it also recomputes
+// the subjectKeyIdentifier from the dummy key by the same method.
 //
 // All functions take and return DER encodings. A TBSCertificate can be
 // obtained from a parsed certificate with [crypto/x509.Certificate.RawTBSCertificate].
@@ -206,7 +207,7 @@ func buildLogEntry(f *tbsCertificateFields, issuer []byte) ([]byte, error) {
 // are dummy values, as described in the package documentation. All other
 // fields are copied unmodified.
 func ToTBSCertificate(logEntry []byte) ([]byte, error) {
-	return toTBSCertificate(logEntry, nil)
+	return toTBSCertificate(logEntry, nil, nil)
 }
 
 // FromMTC converts a DER-encoded Merkle Tree Certificate, either standalone or
@@ -234,6 +235,14 @@ func ToTBSCertificate(logEntry []byte) ([]byte, error) {
 // policy allows for MTCs and that classic linters do not support, is replaced
 // by the dummy P-384 key, as in [ToTBSCertificate]. If preservePQCKeys is
 // true, such a key is kept too, for linters that can check it.
+//
+// If an ML-DSA key is replaced and the certificate has a subjectKeyIdentifier
+// extension, the key identifier is recomputed from the dummy key with the
+// method that computes the original key identifier from the ML-DSA key, so
+// that linters identify the method that the certificate uses. The known
+// methods are methods 1 and 2 of RFC 5280, Section 4.2.1.2, and methods 1 to 4
+// of RFC 7093, Section 2, with SHA-1, SHA-256, SHA-384 or SHA-512 for method 4.
+// A key identifier computed by any other method is kept unchanged.
 func FromMTC(mtc []byte, preservePQCKeys bool) ([]byte, error) {
 	input := cryptobyte.String(mtc)
 	var body, tbs, signatureAlgorithm cryptobyte.String
@@ -266,16 +275,18 @@ func FromMTC(mtc []byte, preservePQCKeys bool) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	spki := f.spki
 	if !preservePQCKeys && isMLDSAAlgorithm(f.spkiAlgorithm) {
-		spki = nil
+		return toTBSCertificate(logEntry, nil, f.spki)
 	}
-	return toTBSCertificate(logEntry, spki)
+	return toTBSCertificate(logEntry, f.spki, nil)
 }
 
 // toTBSCertificate converts a log entry to a TBSCertificate with the given
-// subjectPublicKeyInfo, or a dummy one if spki is nil.
-func toTBSCertificate(logEntry, spki []byte) ([]byte, error) {
+// subjectPublicKeyInfo, or a dummy one if spki is nil. If replacedSPKI is not
+// nil, it is the real key that the dummy one replaces, and a
+// subjectKeyIdentifier computed from it by a known method is recomputed from
+// the dummy key by the same method.
+func toTBSCertificate(logEntry, spki, replacedSPKI []byte) ([]byte, error) {
 	input := cryptobyte.String(logEntry)
 	var body, version, validity, subject, spkiAlgorithm cryptobyte.String
 	var versionNumber int
@@ -309,6 +320,9 @@ func toTBSCertificate(logEntry, spki []byte) ([]byte, error) {
 
 	if spki == nil {
 		spki = dummySubjectPublicKeyInfo(spkiAlgorithm)
+		if replacedSPKI != nil {
+			trailer = replaceSubjectKeyIdentifier(trailer, replacedSPKI, spki)
+		}
 	}
 	var b cryptobyte.Builder
 	b.AddASN1(cbasn1.SEQUENCE, func(b *cryptobyte.Builder) {
