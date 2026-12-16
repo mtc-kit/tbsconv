@@ -106,12 +106,12 @@ func parseTBSCertificate(t *testing.T, tbs []byte) *x509.Certificate {
 	return cert
 }
 
-func TestDummyLogEntryIssuer(t *testing.T) {
+func TestCAIDNameKnownAnswer(t *testing.T) {
 	// The draft gives the CA ID name for 32473.1 as
 	// 1.3.6.1.5.5.7.25.3=#0d0481fd5901 in RFC 4514 syntax.
 	want, _ := hex.DecodeString("3014" + "3112" + "3010" + "06082b06010505071903" + "0d0481fd5901")
-	if !bytes.Equal(dummyLogEntryIssuer, want) {
-		t.Errorf("dummy log entry issuer = %x, want %x", dummyLogEntryIssuer, want)
+	if got := testCAIDName(t); !bytes.Equal(got, want) {
+		t.Errorf("CA ID name for 32473.1 = %x, want %x", got, want)
 	}
 }
 
@@ -173,80 +173,17 @@ func TestDummyTBSCertificateIssuer(t *testing.T) {
 	}
 }
 
-func TestToTBSCertificateLogEntry(t *testing.T) {
-	cert := newTestCertificate(t)
-	entry, err := ToTBSCertificateLogEntry(cert.RawTBSCertificate)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := parseLogEntry(t, entry)
-
-	// Extract the fields that should be copied from the certificate.
-	tbs := cryptobyte.String(cert.RawTBSCertificate)
-	var body, version, validity, spkiAlgorithm cryptobyte.String
-	if !tbs.ReadASN1(&body, cbasn1.SEQUENCE) ||
-		!body.ReadASN1Element(&version, tagVersion) ||
-		!body.SkipASN1(cbasn1.INTEGER) ||
-		!body.SkipASN1(cbasn1.SEQUENCE) ||
-		!body.SkipASN1(cbasn1.SEQUENCE) ||
-		!body.ReadASN1Element(&validity, cbasn1.SEQUENCE) ||
-		!body.SkipASN1(cbasn1.SEQUENCE) ||
-		!body.SkipASN1(cbasn1.SEQUENCE) {
-		t.Fatal("cannot parse test TBSCertificate")
-	}
-	spki := cryptobyte.String(cert.RawSubjectPublicKeyInfo)
-	var spkiBody cryptobyte.String
-	if !spki.ReadASN1(&spkiBody, cbasn1.SEQUENCE) || !spkiBody.ReadASN1Element(&spkiAlgorithm, cbasn1.SEQUENCE) {
-		t.Fatal("cannot parse test SubjectPublicKeyInfo")
-	}
-	wantHash := sha256.Sum256(cert.RawSubjectPublicKeyInfo)
-
-	for _, c := range []struct {
-		field     string
-		got, want []byte
-	}{
-		{"version", got.version, version},
-		{"issuer", got.issuer, dummyLogEntryIssuer},
-		{"validity", got.validity, validity},
-		{"subject", got.subject, cert.RawSubject},
-		{"subjectPublicKeyAlgorithm", got.spkiAlgorithm, spkiAlgorithm},
-		{"subjectPublicKeyInfoHash", got.spkiHash, wantHash[:]},
-		{"trailer", got.trailer, body},
-	} {
-		if !bytes.Equal(c.got, c.want) {
-			t.Errorf("%s = %x, want %x", c.field, c.got, c.want)
-		}
-	}
-}
-
-func TestToTBSCertificateLogEntryWithIssuer(t *testing.T) {
-	cert := newTestCertificate(t)
-	entry, err := ToTBSCertificateLogEntryWithIssuer(cert.RawTBSCertificate, "32473.2")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defaultEntry, err := ToTBSCertificateLogEntry(cert.RawTBSCertificate)
-	if err != nil {
-		t.Fatal(err)
-	}
-	wantIssuer, err := caIDName("32473.2")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Only the issuer differs from the default conversion.
-	got, want := parseLogEntry(t, entry), parseLogEntry(t, defaultEntry)
-	want.issuer = wantIssuer
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("log entry = %x, want %x with issuer %x", entry, defaultEntry, wantIssuer)
-	}
-
-	if _, err := ToTBSCertificateLogEntryWithIssuer(cert.RawTBSCertificate, "32473.01"); err == nil {
-		t.Error("ToTBSCertificateLogEntryWithIssuer with an invalid trust anchor ID succeeded, want error")
-	}
-}
-
 const testTrustAnchorID = "32473.1"
+
+// testCAIDName returns the CA ID name for testTrustAnchorID.
+func testCAIDName(t testing.TB) []byte {
+	t.Helper()
+	name, err := caIDName(testTrustAnchorID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return name
+}
 
 // loggableTBSCertificate returns tbs with its signature algorithm replaced by
 // id-alg-mtcProof and its issuer by the CA ID name for trustAnchorID, as a
@@ -258,8 +195,31 @@ func loggableTBSCertificate(t testing.TB, tbs []byte, trustAnchorID string) []by
 		t.Fatal(err)
 	}
 	fields := elements(t, tbs)
-	fields[2], fields[3] = mtcProofAlgorithm, issuer
+	i := 1 // serialNumber, unless the version is omitted.
+	if len(fields) > 0 && cbasn1.Tag(fields[0][0]) == tagVersion {
+		i = 2
+	}
+	if len(fields) < i+2 {
+		t.Fatalf("%x has too few fields", tbs)
+	}
+	fields[i], fields[i+1] = mtcProofAlgorithm, issuer
 	return sequence(fields...)
+}
+
+// loggableEntry is ToLoggableTBSCertificateLogEntry for testTrustAnchorID.
+func loggableEntry(tbs []byte) ([]byte, error) {
+	return ToLoggableTBSCertificateLogEntry(tbs, testTrustAnchorID, crypto.SHA256)
+}
+
+// testLogEntry returns the log entry of the TBSCertificate of a new test
+// certificate.
+func testLogEntry(t testing.TB) []byte {
+	t.Helper()
+	entry, err := loggableEntry(loggableTBSCertificate(t, newTestCertificate(t).RawTBSCertificate, testTrustAnchorID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return entry
 }
 
 func TestToLoggableTBSCertificateLogEntry(t *testing.T) {
@@ -326,7 +286,7 @@ func TestToLoggableTBSCertificateLogEntryErrors(t *testing.T) {
 
 func TestToTBSCertificate(t *testing.T) {
 	orig := newTestCertificate(t)
-	entry, err := ToTBSCertificateLogEntry(orig.RawTBSCertificate)
+	entry, err := loggableEntry(loggableTBSCertificate(t, orig.RawTBSCertificate, testTrustAnchorID))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -415,16 +375,14 @@ func TestDummySubjectPublicKeyInfo(t *testing.T) {
 }
 
 func TestRoundTrip(t *testing.T) {
-	cert := newTestCertificate(t)
-	entry, err := ToTBSCertificateLogEntry(cert.RawTBSCertificate)
-	if err != nil {
-		t.Fatal(err)
-	}
+	entry := testLogEntry(t)
 	tbs, err := ToTBSCertificate(entry)
 	if err != nil {
 		t.Fatal(err)
 	}
-	entry2, err := ToTBSCertificateLogEntry(tbs)
+	// The dummy signature algorithm and issuer must be replaced, as the
+	// issuance software of the Merkle Tree CA would set them.
+	entry2, err := loggableEntry(loggableTBSCertificate(t, tbs, testTrustAnchorID))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -441,7 +399,7 @@ func TestRoundTrip(t *testing.T) {
 		t.Errorf("round trip changed the log entry:\n got %x\nwant %x", entry2, entry)
 	}
 	// From then on, conversions are stable.
-	entry3, err := ToTBSCertificateLogEntry(tbs2)
+	entry3, err := loggableEntry(loggableTBSCertificate(t, tbs2, testTrustAnchorID))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -454,7 +412,7 @@ func TestOptionalFields(t *testing.T) {
 	// A v1 log entry with an empty subject and no optional fields.
 	var b cryptobyte.Builder
 	b.AddASN1(cbasn1.SEQUENCE, func(b *cryptobyte.Builder) {
-		b.AddBytes(dummyLogEntryIssuer)
+		b.AddBytes(testCAIDName(t))
 		b.AddASN1(cbasn1.SEQUENCE, func(b *cryptobyte.Builder) {
 			b.AddASN1UTCTime(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 			b.AddASN1GeneralizedTime(time.Date(2050, 1, 1, 0, 0, 0, 0, time.UTC))
@@ -469,7 +427,7 @@ func TestOptionalFields(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	entry2, err := ToTBSCertificateLogEntry(tbs)
+	entry2, err := loggableEntry(loggableTBSCertificate(t, tbs, testTrustAnchorID))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -483,11 +441,11 @@ func TestOptionalFields(t *testing.T) {
 }
 
 func TestDeterministic(t *testing.T) {
-	cert := newTestCertificate(t)
-	entry1, _ := ToTBSCertificateLogEntry(cert.RawTBSCertificate)
-	entry2, _ := ToTBSCertificateLogEntry(cert.RawTBSCertificate)
+	tbs := loggableTBSCertificate(t, newTestCertificate(t).RawTBSCertificate, testTrustAnchorID)
+	entry1, _ := loggableEntry(tbs)
+	entry2, _ := loggableEntry(tbs)
 	if !bytes.Equal(entry1, entry2) {
-		t.Error("ToTBSCertificateLogEntry is not deterministic")
+		t.Error("ToLoggableTBSCertificateLogEntry is not deterministic")
 	}
 	tbs1, _ := ToTBSCertificate(entry1)
 	tbs2, _ := ToTBSCertificate(entry1)
@@ -495,17 +453,15 @@ func TestDeterministic(t *testing.T) {
 		t.Error("ToTBSCertificate is not deterministic")
 	}
 
-	other, _ := ToTBSCertificateLogEntry(newTestCertificate(t).RawTBSCertificate)
-	tbs3, _ := ToTBSCertificate(other)
+	tbs3, _ := ToTBSCertificate(testLogEntry(t))
 	if parseTBSCertificate(t, tbs1).SerialNumber.Cmp(parseTBSCertificate(t, tbs3).SerialNumber) == 0 {
 		t.Error("distinct log entries got the same serial number")
 	}
 }
 
 func TestMalformed(t *testing.T) {
-	cert := newTestCertificate(t)
-	tbs := cert.RawTBSCertificate
-	entry, err := ToTBSCertificateLogEntry(tbs)
+	tbs := loggableTBSCertificate(t, newTestCertificate(t).RawTBSCertificate, testTrustAnchorID)
+	entry, err := loggableEntry(tbs)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -517,8 +473,8 @@ func TestMalformed(t *testing.T) {
 		"not a SEQUENCE": append([]byte{0x31}, tbs[1:]...),
 		"log entry":      entry,
 	} {
-		if _, err := ToTBSCertificateLogEntry(input); err == nil {
-			t.Errorf("ToTBSCertificateLogEntry(%s) succeeded, want error", name)
+		if _, err := loggableEntry(input); err == nil {
+			t.Errorf("ToLoggableTBSCertificateLogEntry(%s) succeeded, want error", name)
 		}
 	}
 	for name, input := range map[string][]byte{
@@ -585,12 +541,12 @@ var (
 // subjectPublicKeyAlgorithm, subjectPublicKeyInfoHash, extensions).
 func testElements(t *testing.T) (tbs, entry [][]byte) {
 	t.Helper()
-	cert := newTestCertificate(t)
-	der, err := ToTBSCertificateLogEntry(cert.RawTBSCertificate)
+	tbsDER := loggableTBSCertificate(t, newTestCertificate(t).RawTBSCertificate, testTrustAnchorID)
+	der, err := loggableEntry(tbsDER)
 	if err != nil {
 		t.Fatal(err)
 	}
-	tbs, entry = elements(t, cert.RawTBSCertificate), elements(t, der)
+	tbs, entry = elements(t, tbsDER), elements(t, der)
 	if len(tbs) != 8 || len(entry) != 7 {
 		t.Fatalf("test structures have %d and %d elements, want 8 and 7", len(tbs), len(entry))
 	}
@@ -604,10 +560,7 @@ func TestVersion(t *testing.T) {
 		base    [][]byte
 		convert func([]byte) ([]byte, error)
 	}{
-		{"TBSCertificate", tbs[:7], ToTBSCertificateLogEntry},
-		{"TBSCertificate with issuer", tbs[:7], func(input []byte) ([]byte, error) {
-			return ToTBSCertificateLogEntryWithIssuer(input, "32473.1")
-		}},
+		{"TBSCertificate", tbs[:7], loggableEntry},
 		{"TBSCertificateLogEntry", entry[:6], ToTBSCertificate},
 	}
 	cases := []struct {
@@ -679,8 +632,8 @@ func TestMalformedFields(t *testing.T) {
 		"unknown trailing field":                  splice(tbs, 7, ext, testNull),
 		"truncated issuerUniqueID":                splice(tbs, 7, []byte{0x81, 0x05, 0x00}),
 	} {
-		if _, err := ToTBSCertificateLogEntry(input); err == nil {
-			t.Errorf("ToTBSCertificateLogEntry(%s) succeeded, want error", name)
+		if _, err := loggableEntry(input); err == nil {
+			t.Errorf("ToLoggableTBSCertificateLogEntry(%s) succeeded, want error", name)
 		}
 	}
 
@@ -715,24 +668,24 @@ func TestParseErrorFields(t *testing.T) {
 		wantErr error
 		context string
 	}{
-		{"tbs outer", nil, ToTBSCertificateLogEntry, errMalformedTBSCertificate, "outer SEQUENCE"},
-		{"tbs trailing", append(sequence(tbs...), 0), ToTBSCertificateLogEntry, errMalformedTBSCertificate, "trailing data"},
-		{"tbs version", splice(tbs, 0, []byte{0xa0, 0x00}), ToTBSCertificateLogEntry, errMalformedTBSCertificate, "version"},
-		{"serial", splice(tbs, 1, testNull), ToTBSCertificateLogEntry, errMalformedTBSCertificate, "serialNumber"},
-		{"signature", splice(tbs, 2, testNull), ToTBSCertificateLogEntry, errMalformedTBSCertificate, "signature"},
-		{"tbs issuer", splice(tbs, 3, testNull), ToTBSCertificateLogEntry, errMalformedTBSCertificate, "issuer"},
-		{"tbs validity", splice(tbs, 4, testNull), ToTBSCertificateLogEntry, errMalformedTBSCertificate, "validity"},
-		{"tbs subject", splice(tbs, 5, testNull), ToTBSCertificateLogEntry, errMalformedTBSCertificate, "subject"},
-		{"spki", splice(tbs, 6, testNull), ToTBSCertificateLogEntry, errMalformedTBSCertificate, "subjectPublicKeyInfo"},
-		{"spki algorithm", splice(tbs, 6, sequence(testNull, spki[1])), ToTBSCertificateLogEntry, errMalformedTBSCertificate, "subjectPublicKeyInfo.algorithm"},
-		{"spki key", splice(tbs, 6, sequence(spki[0], testNull)), ToTBSCertificateLogEntry, errMalformedTBSCertificate, "subjectPublicKeyInfo.subjectPublicKey"},
-		{"spki trailing", splice(tbs, 6, sequence(spki[0], spki[1], testNull)), ToTBSCertificateLogEntry, errMalformedTBSCertificate, "subjectPublicKeyInfo trailing data"},
-		{"tbs truncated ID", splice(tbs, 7, []byte{0x81, 0x05, 0x00}), ToTBSCertificateLogEntry, errMalformedTBSCertificate, "issuerUniqueID"},
-		{"tbs forbidden ID", splice(withoutTBSVersion, 6, testSubjectUniqueID), ToTBSCertificateLogEntry, errMalformedTBSCertificate, "subjectUniqueID not allowed in v1"},
-		{"tbs forbidden extensions", splice(tbs, 0), ToTBSCertificateLogEntry, errMalformedTBSCertificate, "extensions not allowed in v1"},
-		{"tbs out of order", splice(tbs, 7, testSubjectUniqueID, testIssuerUniqueID), ToTBSCertificateLogEntry, errMalformedTBSCertificate, "unexpected or out-of-order issuerUniqueID"},
-		{"tbs primitive extensions", splice(tbs, 7, append([]byte{0x83}, tbs[7][1:]...)), ToTBSCertificateLogEntry, errMalformedTBSCertificate, "malformed extensions tag"},
-		{"tbs unknown trailer", splice(tbs, 7, testNull), ToTBSCertificateLogEntry, errMalformedTBSCertificate, "unexpected trailing field"},
+		{"tbs outer", nil, loggableEntry, errMalformedTBSCertificate, "outer SEQUENCE"},
+		{"tbs trailing", append(sequence(tbs...), 0), loggableEntry, errMalformedTBSCertificate, "trailing data"},
+		{"tbs version", splice(tbs, 0, []byte{0xa0, 0x00}), loggableEntry, errMalformedTBSCertificate, "version"},
+		{"serial", splice(tbs, 1, testNull), loggableEntry, errMalformedTBSCertificate, "serialNumber"},
+		{"signature", splice(tbs, 2, testNull), loggableEntry, errMalformedTBSCertificate, "signature"},
+		{"tbs issuer", splice(tbs, 3, testNull), loggableEntry, errMalformedTBSCertificate, "issuer"},
+		{"tbs validity", splice(tbs, 4, testNull), loggableEntry, errMalformedTBSCertificate, "validity"},
+		{"tbs subject", splice(tbs, 5, testNull), loggableEntry, errMalformedTBSCertificate, "subject"},
+		{"spki", splice(tbs, 6, testNull), loggableEntry, errMalformedTBSCertificate, "subjectPublicKeyInfo"},
+		{"spki algorithm", splice(tbs, 6, sequence(testNull, spki[1])), loggableEntry, errMalformedTBSCertificate, "subjectPublicKeyInfo.algorithm"},
+		{"spki key", splice(tbs, 6, sequence(spki[0], testNull)), loggableEntry, errMalformedTBSCertificate, "subjectPublicKeyInfo.subjectPublicKey"},
+		{"spki trailing", splice(tbs, 6, sequence(spki[0], spki[1], testNull)), loggableEntry, errMalformedTBSCertificate, "subjectPublicKeyInfo trailing data"},
+		{"tbs truncated ID", splice(tbs, 7, []byte{0x81, 0x05, 0x00}), loggableEntry, errMalformedTBSCertificate, "issuerUniqueID"},
+		{"tbs forbidden ID", splice(withoutTBSVersion, 6, testSubjectUniqueID), loggableEntry, errMalformedTBSCertificate, "subjectUniqueID not allowed in v1"},
+		{"tbs forbidden extensions", splice(tbs, 0), loggableEntry, errMalformedTBSCertificate, "extensions not allowed in v1"},
+		{"tbs out of order", splice(tbs, 7, testSubjectUniqueID, testIssuerUniqueID), loggableEntry, errMalformedTBSCertificate, "unexpected or out-of-order issuerUniqueID"},
+		{"tbs primitive extensions", splice(tbs, 7, append([]byte{0x83}, tbs[7][1:]...)), loggableEntry, errMalformedTBSCertificate, "malformed extensions tag"},
+		{"tbs unknown trailer", splice(tbs, 7, testNull), loggableEntry, errMalformedTBSCertificate, "unexpected trailing field"},
 		{"entry outer", nil, ToTBSCertificate, errMalformedLogEntry, "outer SEQUENCE"},
 		{"entry trailing", append(sequence(entry...), 0), ToTBSCertificate, errMalformedLogEntry, "trailing data"},
 		{"entry version", splice(entry, 0, []byte{0xa0, 0x00}), ToTBSCertificate, errMalformedLogEntry, "version"},
@@ -770,9 +723,9 @@ func TestUniqueIDs(t *testing.T) {
 		{testIssuerUniqueID, testSubjectUniqueID, ext},
 	} {
 		want := bytes.Join(trailer, nil)
-		entry, err := ToTBSCertificateLogEntry(splice(tbs, 7, trailer...))
+		entry, err := loggableEntry(splice(tbs, 7, trailer...))
 		if err != nil {
-			t.Errorf("ToTBSCertificateLogEntry with trailer %x: %v", want, err)
+			t.Errorf("ToLoggableTBSCertificateLogEntry with trailer %x: %v", want, err)
 			continue
 		}
 		if got := bytes.Join(elements(t, entry)[6:], nil); !bytes.Equal(got, want) {
@@ -796,10 +749,7 @@ func TestVersionOptionalFields(t *testing.T) {
 		base    [][]byte
 		convert func([]byte) ([]byte, error)
 	}{
-		{"TBSCertificate", tbs, ToTBSCertificateLogEntry},
-		{"TBSCertificate with issuer", tbs, func(input []byte) ([]byte, error) {
-			return ToTBSCertificateLogEntryWithIssuer(input, "32473.1")
-		}},
+		{"TBSCertificate", tbs, loggableEntry},
 		{"TBSCertificateLogEntry", entry, ToTBSCertificate},
 	}
 	versions := []struct {
@@ -882,15 +832,17 @@ func FuzzCAIDName(f *testing.F) {
 	})
 }
 
-func FuzzToTBSCertificateLogEntry(f *testing.F) {
-	f.Add(newTestCertificate(f).RawTBSCertificate)
+func FuzzToLoggableTBSCertificateLogEntry(f *testing.F) {
+	// Seed with a valid input, so that the fuzzer gets past the signature
+	// algorithm and issuer checks.
+	f.Add(loggableTBSCertificate(f, newTestCertificate(f).RawTBSCertificate, testTrustAnchorID))
 	f.Fuzz(func(t *testing.T, tbs []byte) {
-		entry, err := ToTBSCertificateLogEntry(tbs)
+		entry, err := loggableEntry(tbs)
 		if err != nil {
 			return
 		}
-		if got := parseLogEntry(t, entry).issuer; !bytes.Equal(got, dummyLogEntryIssuer) {
-			t.Errorf("issuer = %x, want the dummy issuer", got)
+		if got := parseLogEntry(t, entry).issuer; !bytes.Equal(got, testCAIDName(t)) {
+			t.Errorf("issuer = %x, want the CA ID name", got)
 		}
 		if _, err := ToTBSCertificate(entry); err != nil {
 			t.Errorf("cannot convert log entry %x back: %v", entry, err)
@@ -899,23 +851,19 @@ func FuzzToTBSCertificateLogEntry(f *testing.F) {
 }
 
 func FuzzToTBSCertificate(f *testing.F) {
-	entry, err := ToTBSCertificateLogEntry(newTestCertificate(f).RawTBSCertificate)
-	if err != nil {
-		f.Fatal(err)
-	}
-	f.Add(entry)
+	f.Add(testLogEntry(f))
 	f.Fuzz(func(t *testing.T, entry []byte) {
 		tbs, err := ToTBSCertificate(entry)
 		if err != nil {
 			return
 		}
-		entry2, err := ToTBSCertificateLogEntry(tbs)
+		entry2, err := loggableEntry(loggableTBSCertificate(t, tbs, testTrustAnchorID))
 		if err != nil {
 			t.Fatalf("cannot convert TBSCertificate %x back: %v", tbs, err)
 		}
 		// Only the issuer and public key information are replaced.
 		got, want := parseLogEntry(t, entry2), parseLogEntry(t, entry)
-		want.issuer = dummyLogEntryIssuer
+		want.issuer = testCAIDName(t)
 		got.spkiAlgorithm, got.spkiHash = nil, nil
 		want.spkiAlgorithm, want.spkiHash = nil, nil
 		if !reflect.DeepEqual(got, want) {
@@ -981,7 +929,7 @@ func TestFromMTC(t *testing.T) {
 
 				// The result is the conversion of the logged entry, except for
 				// the public key.
-				entry, err := toTBSCertificateLogEntry(elements(t, mtc)[0], elements(t, elements(t, mtc)[0])[3])
+				entry, err := loggableEntry(elements(t, mtc)[0])
 				if err != nil {
 					t.Fatal(err)
 				}

@@ -202,11 +202,7 @@ func TestToEntryCertificateFraming(t *testing.T) {
 }
 
 func TestFromEntry(t *testing.T) {
-	cert := testCertificate(t)
-	entry, err := tbsconv.ToTBSCertificateLogEntry(cert.RawTBSCertificate)
-	if err != nil {
-		t.Fatal(err)
-	}
+	entry := testEntry(t, testMTC(t, nil))
 	want, err := tbsconv.ToTBSCertificate(entry)
 	if err != nil {
 		t.Fatal(err)

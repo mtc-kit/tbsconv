@@ -93,17 +93,10 @@ tbsconv frommtc -pem mtc.pem > tbs.pem
 ## Library usage
 
 ```go
-// TBSCertificate -> TBSCertificateLogEntry
-cert, err := x509.ParseCertificate(certDER)
-// ...
-entry, err := tbsconv.ToTBSCertificateLogEntry(cert.RawTBSCertificate)
-
-// TBSCertificate -> TBSCertificateLogEntry for the CA with trust anchor ID 32473.1
-entry, err = tbsconv.ToTBSCertificateLogEntryWithIssuer(cert.RawTBSCertificate, "32473.1")
-
-// TBSCertificate whose issuer is the CA ID name for trust anchor ID 32473.1 ->
-// the TBSCertificateLogEntry that the CA logs
-entry, err = tbsconv.ToLoggableTBSCertificateLogEntry(tbsDER, "32473.1", crypto.SHA256)
+// TBSCertificate whose signature algorithm is id-alg-mtcProof and whose
+// issuer is the CA ID name for trust anchor ID 32473.1 -> the
+// TBSCertificateLogEntry that the CA logs
+entry, err := tbsconv.ToLoggableTBSCertificateLogEntry(tbsDER, "32473.1", crypto.SHA256)
 
 // TBSCertificateLogEntry -> TBSCertificate
 tbs, err := tbsconv.ToTBSCertificate(entry)
@@ -123,19 +116,19 @@ when you move data between the two.
 
 ## Field mapping
 
-| TBSCertificate         | TBSCertificateLogEntry      | TBSCertificate → entry          | entry → TBSCertificate            | MTC → TBSCertificate              |
-|------------------------|-----------------------------|---------------------------------|-----------------------------------|-----------------------------------|
-| `version`              | `version`                   | copied                          | copied                            | copied                            |
-| `serialNumber`         | —                           | dropped                         | dummy (see below)                 | dummy (see below)                 |
-| `signature`            | —                           | dropped                         | `ecdsa-with-SHA384`               | `ecdsa-with-SHA384`               |
-| `issuer`               | `issuer`                    | CA ID name (dummy by default)   | dummy BR-compliant CA name        | dummy BR-compliant CA name        |
-| `validity`             | `validity`                  | copied                          | copied                            | copied                            |
-| `subject`              | `subject`                   | copied                          | copied                            | copied                            |
-| `subjectPublicKeyInfo` | `subjectPublicKeyAlgorithm` | SPKI `algorithm`                | dummy RSA or P-384 SPKI           | copied, or dummy P-384 if ML-DSA  |
-|                        | `subjectPublicKeyInfoHash`  | SHA-256 of the DER SPKI         | (discarded)                       | —                                 |
-| `issuerUniqueID`       | `issuerUniqueID`            | copied                          | copied                            | copied                            |
-| `subjectUniqueID`      | `subjectUniqueID`           | copied                          | copied                            | copied                            |
-| `extensions`           | `extensions`                | copied                          | copied                            | copied, with SKI recomputed if ML-DSA key replaced |
+| TBSCertificate         | TBSCertificateLogEntry      | TBSCertificate → entry              | entry → TBSCertificate     | MTC → TBSCertificate                               |
+|------------------------|-----------------------------|-------------------------------------|----------------------------|----------------------------------------------------|
+| `version`              | `version`                   | copied                              | copied                     | copied                                             |
+| `serialNumber`         | —                           | dropped                             | dummy (see below)          | dummy (see below)                                  |
+| `signature`            | —                           | dropped (must be `id-alg-mtcProof`) | `ecdsa-with-SHA384`        | `ecdsa-with-SHA384`                                |
+| `issuer`               | `issuer`                    | copied (must be the CA ID name)     | dummy BR-compliant CA name | dummy BR-compliant CA name                         |
+| `validity`             | `validity`                  | copied                              | copied                     | copied                                             |
+| `subject`              | `subject`                   | copied                              | copied                     | copied                                             |
+| `subjectPublicKeyInfo` | `subjectPublicKeyAlgorithm` | SPKI `algorithm`                    | dummy RSA or P-384 SPKI    | copied, or dummy P-384 if ML-DSA                   |
+|                        | `subjectPublicKeyInfoHash`  | SHA-256 of the DER SPKI             | (discarded)                | —                                                  |
+| `issuerUniqueID`       | `issuerUniqueID`            | copied                              | copied                     | copied                                             |
+| `subjectUniqueID`      | `subjectUniqueID`           | copied                              | copied                     | copied                                             |
+| `extensions`           | `extensions`                | copied                              | copied                     | copied, with SKI recomputed if ML-DSA key replaced |
 
 In the MTC column, the source is the MTC's own `TBSCertificate` field.
 
@@ -143,13 +136,6 @@ The library copies fields byte for byte, so it never re-encodes them.
 
 ### Dummy values
 
-* **Issuer in a `TBSCertificateLogEntry`.** The draft requires the issuer to be
-  the Merkle Tree CA's *CA ID* name. This name has one RDN with one
-  `id-rdna-trustAnchorID` (1.3.6.1.5.5.7.25.3) attribute, whose value is a
-  `RELATIVE-OID`. Unless you pass the CA's own trust anchor ID, the library
-  uses trust anchor ID `32473.1`, which is built
-  on the private enterprise number reserved for documentation by RFC 5612. In
-  RFC 4514 syntax, the name is `1.3.6.1.5.5.7.25.3=#0d0481fd5901`.
 * **Issuer in a `TBSCertificate`.** The CA/Browser Forum Baseline Requirements
   require a subscriber certificate's issuer to match the issuing CA's subject.
   For CA certificates, sections 7.1.2.10.2 and 7.1.4 require `countryName`,
@@ -197,10 +183,18 @@ The library copies fields byte for byte, so it never re-encodes them.
 
 ## Caveats
 
-* The conversions lose information. Converting a log entry to a
-  `TBSCertificate` and back keeps every field except
-  `subjectPublicKeyAlgorithm` and `subjectPublicKeyInfoHash`, which then
+* The conversions lose information. A `TBSCertificate` converted from a log
+  entry has a dummy signature algorithm and issuer, so
+  `ToLoggableTBSCertificateLogEntry` rejects it. If they are set back to
+  `id-alg-mtcProof` and the CA ID name, converting it back keeps every field
+  except `subjectPublicKeyAlgorithm` and `subjectPublicKeyInfoHash`, which then
   describe the dummy key.
+* The issuer of a `TBSCertificateLogEntry`, and of every certificate issued
+  from it, is the Merkle Tree CA's *CA ID* name. This name has one RDN with one
+  `id-rdna-trustAnchorID` (1.3.6.1.5.5.7.25.3) attribute, whose value is a
+  `RELATIVE-OID`. For trust anchor ID `32473.1`, which is built on the private
+  enterprise number reserved for documentation by RFC 5612, the name in
+  RFC 4514 syntax is `1.3.6.1.5.5.7.25.3=#0d0481fd5901`.
 * A `TBSCertificate` produced by this library is only for inspection and
   linting. Never sign it with a real CA key.
 * The version must be a DER-encoded v1, v2 or v3 value; v1 must be omitted

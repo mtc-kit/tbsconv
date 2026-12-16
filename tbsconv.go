@@ -33,7 +33,8 @@
 // values:
 //
 //   - serialNumber and signature are dropped when converting to a
-//     TBSCertificateLogEntry. When converting to a TBSCertificate, the serial
+//     TBSCertificateLogEntry; signature must be id-alg-mtcProof. When
+//     converting to a TBSCertificate, the serial
 //     number is a positive 16-octet value derived from a SHA-256 hash of the
 //     log entry, and the signature algorithm is ecdsa-with-SHA384.
 //   - subjectPublicKeyInfo is replaced by its algorithm and SHA-256 hash when
@@ -43,14 +44,11 @@
 //     id-RSASSA-PSS, or a P-384 key otherwise. Both keys were generated
 //     randomly and their private keys discarded, so they pass linters that
 //     check for weak or known keys.
-//   - issuer is replaced by a name that meets the rules of the target
-//     structure. A TBSCertificateLogEntry gets the CA ID name of a Merkle
-//     Tree CA: the one passed to [ToTBSCertificateLogEntryWithIssuer], or by
-//     default the dummy one with trust anchor ID 32473.1, which uses the
-//     private enterprise number reserved for documentation by RFC 5612. A
-//     TBSCertificate gets the dummy name "C=XX, O=Dummy Organization,
-//     CN=Dummy Merkle Tree CA", which meets the CA/Browser Forum Baseline
-//     Requirements for a CA certificate subject.
+//   - issuer is copied when converting to a TBSCertificateLogEntry, and must
+//     already be the CA ID name of the Merkle Tree CA. When converting to a
+//     TBSCertificate, it is replaced by the dummy name "C=XX,
+//     O=Dummy Organization, CN=Dummy Merkle Tree CA", which meets the
+//     CA/Browser Forum Baseline Requirements for a CA certificate subject.
 //
 // The conversions are therefore lossy. A TBSCertificate produced by this
 // package is suitable for inspection and linting only, and must never be
@@ -147,28 +145,6 @@ func ToLoggableTBSCertificateLogEntry(tbsCertificate []byte, trustAnchorID strin
 	return buildLogEntry(f, f.issuer)
 }
 
-// ToTBSCertificateLogEntry converts a DER-encoded TBSCertificate to a
-// DER-encoded TBSCertificateLogEntry.
-//
-// The serial number and signature algorithm are dropped, the issuer is
-// replaced by a dummy Merkle Tree CA ID name, and the subject public key info
-// is replaced by its algorithm and SHA-256 hash. All other fields are copied
-// unmodified.
-func ToTBSCertificateLogEntry(tbsCertificate []byte) ([]byte, error) {
-	return toTBSCertificateLogEntry(tbsCertificate, dummyLogEntryIssuer)
-}
-
-// ToTBSCertificateLogEntryWithIssuer is like [ToTBSCertificateLogEntry], but
-// sets the issuer to the CA ID name of the Merkle Tree CA with the given trust
-// anchor ID, in dotted decimal form such as "32473.1".
-func ToTBSCertificateLogEntryWithIssuer(tbsCertificate []byte, trustAnchorID string) ([]byte, error) {
-	issuer, err := caIDName(trustAnchorID)
-	if err != nil {
-		return nil, err
-	}
-	return toTBSCertificateLogEntry(tbsCertificate, issuer)
-}
-
 // tbsCertificateFields holds the DER encoding of each field of a
 // TBSCertificate that the conversions use. trailer holds the issuerUniqueID,
 // subjectUniqueID and extensions fields.
@@ -219,14 +195,6 @@ func splitTBSCertificate(tbsCertificate []byte) (*tbsCertificateFields, error) {
 	}
 
 	return &tbsCertificateFields{version, signature, issuer, validity, subject, spki, spkiAlgorithm, trailer}, nil
-}
-
-func toTBSCertificateLogEntry(tbsCertificate, issuer []byte) ([]byte, error) {
-	f, err := splitTBSCertificate(tbsCertificate)
-	if err != nil {
-		return nil, err
-	}
-	return buildLogEntry(f, issuer)
 }
 
 func buildLogEntry(f *tbsCertificateFields, issuer []byte) ([]byte, error) {

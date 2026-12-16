@@ -32,7 +32,6 @@ var mtcProofAlgorithm = func() []byte {
 }()
 
 var (
-	dummyLogEntryIssuer            = buildDummyLogEntryIssuer()
 	dummyTBSCertificateIssuer      = buildDummyTBSCertificateIssuer()
 	dummySignatureAlgorithm        = buildDummySignatureAlgorithm()
 	dummyECDSASubjectPublicKeyInfo = mustDecodeBase64(dummyECDSASubjectPublicKeyInfoBase64)
@@ -66,16 +65,6 @@ func mustDecodeBase64(s string) []byte {
 		panic(err)
 	}
 	return b
-}
-
-// buildDummyLogEntryIssuer returns the CA ID name (draft-ietf-plants-merkle-tree-certs,
-// "Certification Authority Identifiers") for trust anchor ID 32473.1.
-func buildDummyLogEntryIssuer() []byte {
-	name, err := caIDName("32473.1")
-	if err != nil {
-		panic(err)
-	}
-	return name
 }
 
 // buildDummyTBSCertificateIssuer returns a name that meets the Baseline
