@@ -5,6 +5,7 @@ package main
 
 import (
 	"bytes"
+	"crypto"
 	"encoding/pem"
 	"flag"
 	"fmt"
@@ -16,13 +17,15 @@ import (
 	cbasn1 "golang.org/x/crypto/cryptobyte/asn1"
 )
 
-const usage = `Usage: tbsconv toentry [-issuer id] [-pem] [file]
+const usage = `Usage: tbsconv toentry -trust-anchor-id id [-pem] [file]
        tbsconv fromentry [-pem] [file]
        tbsconv frommtc [-preserve-pqc] [-pem] [file]
 
 Commands:
-  toentry    convert a Certificate or TBSCertificate to a
-             TBSCertificateLogEntry
+  toentry    convert a Certificate or TBSCertificate to the
+             TBSCertificateLogEntry that the Merkle Tree CA with the given
+             trust anchor ID logs; its signature algorithm must be
+             id-alg-mtcProof and its issuer the CA's CA ID name
   fromentry  convert a TBSCertificateLogEntry, or its contents octets as found
              in an MTCLogEntry, to a TBSCertificate
   frommtc    convert a standalone or landmark-relative Merkle Tree
@@ -49,7 +52,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		flags.PrintDefaults()
 	}
 	pemOut := flags.Bool("pem", false, "write PEM instead of DER")
-	issuer := flags.String("issuer", "", "`trust anchor ID` of the Merkle Tree CA, such as 32473.1, whose CA ID\nname becomes the log entry's issuer (toentry only; default: a dummy)")
+	trustAnchorID := flags.String("trust-anchor-id", "", "`trust anchor ID` of the Merkle Tree CA, such as 32473.1, whose CA ID\nname the issuer must be (toentry only, and required)")
 	preservePQC := flags.Bool("preserve-pqc", false, "keep ML-DSA subject public keys instead of replacing them with a dummy\nP-384 key (frommtc only)")
 	if len(args) < 1 || args[0] != "toentry" && args[0] != "fromentry" && args[0] != "frommtc" {
 		flags.Usage()
@@ -61,7 +64,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		}
 		return 2
 	}
-	if flags.NArg() > 1 || args[0] != "toentry" && *issuer != "" || args[0] != "frommtc" && *preservePQC {
+	if flags.NArg() > 1 || (args[0] == "toentry") != (*trustAnchorID != "") || args[0] != "frommtc" && *preservePQC {
 		flags.Usage()
 		return 2
 	}
@@ -77,11 +80,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	switch args[0] {
 	case "toentry":
 		if in, err = tbsCertificate(in); err == nil {
-			if *issuer == "" {
-				out, err = tbsconv.ToTBSCertificateLogEntry(in)
-			} else {
-				out, err = tbsconv.ToTBSCertificateLogEntryWithIssuer(in, *issuer)
-			}
+			out, err = tbsconv.ToLoggableTBSCertificateLogEntry(in, *trustAnchorID, crypto.SHA256)
 		}
 		pemType = "TBS CERTIFICATE LOG ENTRY"
 	case "fromentry":

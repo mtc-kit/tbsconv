@@ -55,15 +55,17 @@ go install github.com/mtc-kit/tbsconv/cmd/tbsconv@latest
 ## Command-line usage
 
 ```
-tbsconv toentry [-issuer id] [-pem] [file]
+tbsconv toentry -trust-anchor-id id [-pem] [file]
 tbsconv fromentry [-pem] [file]
 tbsconv frommtc [-preserve-pqc] [-pem] [file]
 ```
 
-* `toentry` converts a `Certificate` or `TBSCertificate` to a
-  `TBSCertificateLogEntry`. With `-issuer`, the issuer is the CA ID name for
-  the given trust anchor ID, such as `32473.1`. Without it, the issuer is a
-  dummy.
+* `toentry` converts a `Certificate` or `TBSCertificate` to the
+  `TBSCertificateLogEntry` that the Merkle Tree CA with the given trust anchor
+  ID, such as `32473.1`, logs, as `ToLoggableTBSCertificateLogEntry` does with
+  SHA-256. The signature algorithm must be `id-alg-mtcProof` and the issuer
+  must be the CA's CA ID name. A Merkle Tree Certificate is accepted too, and
+  gives the log entry that it certifies.
 * `fromentry` converts a `TBSCertificateLogEntry` to a `TBSCertificate`. The
   input can also be just the contents octets, as found in an `MTCLogEntry`.
 * `frommtc` converts a standalone or landmark-relative Merkle Tree
@@ -83,7 +85,7 @@ in order, a `tbsCertificate` SEQUENCE, a `signatureAlgorithm` SEQUENCE, and a
 SEQUENCE. The signature, or the MTCProof for `frommtc`, is not verified.
 
 ```sh
-tbsconv toentry -issuer 32473.1 -pem cert.pem > entry.pem
+tbsconv toentry -trust-anchor-id 32473.1 -pem tbs.pem > entry.pem
 tbsconv fromentry entry.pem | openssl asn1parse -inform DER -i
 tbsconv frommtc -pem mtc.pem > tbs.pem
 ```
