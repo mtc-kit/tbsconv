@@ -43,8 +43,9 @@ func ExampleToTBSCertificateLogEntryWithIssuer() {
 }
 
 func ExampleToLoggableTBSCertificateLogEntry() {
-	// A TBSCertificate built by the CA's issuance software, whose issuer is
-	// the CA ID name of the Merkle Tree CA with trust anchor ID 32473.1.
+	// A TBSCertificate built by the CA's issuance software, whose signature
+	// algorithm is id-alg-mtcProof and whose issuer is the CA ID name of the
+	// Merkle Tree CA with trust anchor ID 32473.1.
 	tbs, err := os.ReadFile("tbs_cert.der")
 	if err != nil {
 		log.Fatal(err)

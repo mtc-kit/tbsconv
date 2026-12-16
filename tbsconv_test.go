@@ -248,15 +248,18 @@ func TestToTBSCertificateLogEntryWithIssuer(t *testing.T) {
 
 const testTrustAnchorID = "32473.1"
 
-// loggableTBSCertificate returns tbs with its issuer replaced by the CA ID
-// name for trustAnchorID, as a Merkle Tree CA's issuance software builds it.
+// loggableTBSCertificate returns tbs with its signature algorithm replaced by
+// id-alg-mtcProof and its issuer by the CA ID name for trustAnchorID, as a
+// Merkle Tree CA's issuance software builds it.
 func loggableTBSCertificate(t testing.TB, tbs []byte, trustAnchorID string) []byte {
 	t.Helper()
 	issuer, err := caIDName(trustAnchorID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return splice(elements(t, tbs), 3, issuer)
+	fields := elements(t, tbs)
+	fields[2], fields[3] = mtcProofAlgorithm, issuer
+	return sequence(fields...)
 }
 
 func TestToLoggableTBSCertificateLogEntry(t *testing.T) {
@@ -292,6 +295,7 @@ func TestToLoggableTBSCertificateLogEntry(t *testing.T) {
 func TestToLoggableTBSCertificateLogEntryErrors(t *testing.T) {
 	cert := newTestCertificate(t)
 	tbs := loggableTBSCertificate(t, cert.RawTBSCertificate, testTrustAnchorID)
+	fields := elements(t, tbs)
 	for _, tc := range []struct {
 		name          string
 		tbs           []byte
@@ -301,7 +305,9 @@ func TestToLoggableTBSCertificateLogEntryErrors(t *testing.T) {
 	}{
 		{"other trust anchor ID", tbs, "32473.2", crypto.SHA256, errIssuerMismatch},
 		{"longer trust anchor ID", tbs, testTrustAnchorID + ".1", crypto.SHA256, errIssuerMismatch},
-		{"classic issuer", cert.RawTBSCertificate, testTrustAnchorID, crypto.SHA256, errIssuerMismatch},
+		{"classic issuer", splice(fields, 3, cert.RawIssuer), testTrustAnchorID, crypto.SHA256, errIssuerMismatch},
+		{"classic signature algorithm", splice(fields, 2, dummySignatureAlgorithm), testTrustAnchorID, crypto.SHA256, errNotMTC},
+		{"classic TBSCertificate", cert.RawTBSCertificate, testTrustAnchorID, crypto.SHA256, errNotMTC},
 		{"SHA-384", tbs, testTrustAnchorID, crypto.SHA384, errUnsupportedHash},
 		{"no hash", tbs, testTrustAnchorID, 0, errUnsupportedHash},
 		{"malformed TBSCertificate", tbs[:len(tbs)-1], testTrustAnchorID, crypto.SHA256, errMalformedTBSCertificate},

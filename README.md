@@ -28,10 +28,11 @@ Convert between TBSCertificate and TBSCertificateLogEntry
 * **Issue MTCs from a classic CA (`TBSCertificate` → entry).** A CA's existing
   issuance software already builds `TBSCertificate`s from its certificate
   profiles. To issue the same certificate as an MTC, the CA builds the
-  `TBSCertificate` with its own CA ID name as the issuer, converts it with
+  `TBSCertificate` with `id-alg-mtcProof` as the signature algorithm and its
+  own CA ID name as the issuer, converts it with
   `ToLoggableTBSCertificateLogEntry` and its own trust anchor ID, and adds the
   resulting `TBSCertificateLogEntry` to its issuance log. The conversion
-  replaces nothing: an issuer other than the CA's CA ID name is an error. The
+  replaces nothing: any other signature algorithm or issuer is an error. The
   `TBSCertificate`'s serial number and signature algorithm are dropped and
   the subject public key is hashed, as the draft requires. The CA keeps its
   profiles, request validation and issuance software, and replaces signing

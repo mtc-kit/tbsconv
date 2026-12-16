@@ -56,7 +56,8 @@
 // package is suitable for inspection and linting only, and must never be
 // signed by a real CA. A Merkle Tree CA must build the log entries that it
 // logs with [ToLoggableTBSCertificateLogEntry], which replaces nothing: it
-// requires the TBSCertificate's issuer to be the CA's CA ID name already.
+// requires the TBSCertificate's signature algorithm to be id-alg-mtcProof and
+// its issuer to be the CA's CA ID name already.
 //
 // [FromMTC] converts a Merkle Tree Certificate, standalone or
 // landmark-relative, to a TBSCertificate for linting. It gives the same
@@ -116,7 +117,10 @@ var (
 // ID name, because the draft requires the issuer of the log entry, and of
 // every certificate issued from it, to be that name. Any other issuer is an
 // error, so a mismatch between the CA's issuance software and its issuance log
-// is detected before anything is logged. The serial number and signature
+// is detected before anything is logged. Likewise, the TBSCertificate's
+// signature algorithm must be id-alg-mtcProof, the signature algorithm of
+// every certificate issued from the log entry, so that a TBSCertificate built
+// for a classic CA is not logged by mistake. The serial number and signature
 // algorithm are dropped, the subject public key info is replaced by its
 // algorithm and hash, and all other fields are copied unmodified.
 //
@@ -133,6 +137,9 @@ func ToLoggableTBSCertificateLogEntry(tbsCertificate []byte, trustAnchorID strin
 	f, err := splitTBSCertificate(tbsCertificate)
 	if err != nil {
 		return nil, err
+	}
+	if !bytes.Equal(f.signature, mtcProofAlgorithm) {
+		return nil, errNotMTC
 	}
 	if !bytes.Equal(f.issuer, issuer) {
 		return nil, errIssuerMismatch
