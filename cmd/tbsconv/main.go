@@ -5,6 +5,7 @@ package main
 
 import (
 	"bytes"
+	"crypto"
 	"encoding/pem"
 	"flag"
 	"fmt"
@@ -16,18 +17,25 @@ import (
 	cbasn1 "golang.org/x/crypto/cryptobyte/asn1"
 )
 
-const usage = `Usage: tbsconv toentry [-issuer id] [-pem] [file]
-       tbsconv fromentry [-pem] [file]
-       tbsconv frommtc [-preserve-pqc] [-pem] [file]
+const usage = `Usage: tbsconv tbs-to-loggable-entry -trust-anchor-id id [-pem] [file]
+       tbsconv entry-to-lintable-tbs [-pem] [file]
+       tbsconv mtc-to-lintable-tbs [-preserve-pqc] [-pem] [file]
 
 Commands:
-  toentry    convert a Certificate or TBSCertificate to a
-             TBSCertificateLogEntry
-  fromentry  convert a TBSCertificateLogEntry, or its contents octets as found
-             in an MTCLogEntry, to a TBSCertificate
-  frommtc    convert a standalone or landmark-relative Merkle Tree
-             Certificate to a TBSCertificate, keeping its subject public key
-             unless it is an ML-DSA key (or always, with -preserve-pqc)
+  tbs-to-loggable-entry
+        convert a TBSCertificate, or the TBSCertificate of a Certificate, to
+        the TBSCertificateLogEntry that the Merkle Tree CA with the given
+        trust anchor ID logs; its signature algorithm must be id-alg-mtcProof
+        and its issuer the CA's CA ID name
+  entry-to-lintable-tbs
+        convert a TBSCertificateLogEntry, or its contents octets as found in
+        an MTCLogEntry, to a TBSCertificate for linting, which must never be
+        signed
+  mtc-to-lintable-tbs
+        convert a standalone or landmark-relative Merkle Tree Certificate to
+        a TBSCertificate for linting, which must never be signed, keeping its
+        subject public key unless it is an ML-DSA key (or always, with
+        -preserve-pqc)
 
 The input is read from file, or from standard input if file is omitted or "-",
 and may be DER or PEM. The output is written to standard output.
@@ -49,9 +57,9 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		flags.PrintDefaults()
 	}
 	pemOut := flags.Bool("pem", false, "write PEM instead of DER")
-	issuer := flags.String("issuer", "", "`trust anchor ID` of the Merkle Tree CA, such as 32473.1, whose CA ID\nname becomes the log entry's issuer (toentry only; default: a dummy)")
-	preservePQC := flags.Bool("preserve-pqc", false, "keep ML-DSA subject public keys instead of replacing them with a dummy\nP-384 key (frommtc only)")
-	if len(args) < 1 || args[0] != "toentry" && args[0] != "fromentry" && args[0] != "frommtc" {
+	trustAnchorID := flags.String("trust-anchor-id", "", "`trust anchor ID` of the Merkle Tree CA, such as 32473.1, whose CA ID\nname the issuer must be (tbs-to-loggable-entry only, and required)")
+	preservePQC := flags.Bool("preserve-pqc", false, "keep ML-DSA subject public keys instead of replacing them with a dummy\nP-384 key (mtc-to-lintable-tbs only)")
+	if len(args) < 1 || args[0] != "tbs-to-loggable-entry" && args[0] != "entry-to-lintable-tbs" && args[0] != "mtc-to-lintable-tbs" {
 		flags.Usage()
 		return 2
 	}
@@ -61,7 +69,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		}
 		return 2
 	}
-	if flags.NArg() > 1 || args[0] != "toentry" && *issuer != "" || args[0] != "frommtc" && *preservePQC {
+	if flags.NArg() > 1 || (args[0] == "tbs-to-loggable-entry") != (*trustAnchorID != "") || args[0] != "mtc-to-lintable-tbs" && *preservePQC {
 		flags.Usage()
 		return 2
 	}
@@ -75,22 +83,18 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	var out []byte
 	var pemType string
 	switch args[0] {
-	case "toentry":
+	case "tbs-to-loggable-entry":
 		if in, err = tbsCertificate(in); err == nil {
-			if *issuer == "" {
-				out, err = tbsconv.ToTBSCertificateLogEntry(in)
-			} else {
-				out, err = tbsconv.ToTBSCertificateLogEntryWithIssuer(in, *issuer)
-			}
+			out, err = tbsconv.TBSCertificateToLoggableTBSCertificateLogEntry(in, *trustAnchorID, crypto.SHA256)
 		}
 		pemType = "TBS CERTIFICATE LOG ENTRY"
-	case "fromentry":
+	case "entry-to-lintable-tbs":
 		if in, err = logEntry(in); err == nil {
-			out, err = tbsconv.ToTBSCertificate(in)
+			out, err = tbsconv.TBSCertificateLogEntryToLintableTBSCertificate(in)
 		}
 		pemType = "TBS CERTIFICATE"
-	case "frommtc":
-		out, err = tbsconv.FromMTC(in, *preservePQC)
+	case "mtc-to-lintable-tbs":
+		out, err = tbsconv.MTCToLintableTBSCertificate(in, *preservePQC)
 		pemType = "TBS CERTIFICATE"
 	}
 	if err != nil {
