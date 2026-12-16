@@ -2,6 +2,7 @@ package tbsconv
 
 import (
 	"bytes"
+	"crypto"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -242,6 +243,78 @@ func TestToTBSCertificateLogEntryWithIssuer(t *testing.T) {
 
 	if _, err := ToTBSCertificateLogEntryWithIssuer(cert.RawTBSCertificate, "32473.01"); err == nil {
 		t.Error("ToTBSCertificateLogEntryWithIssuer with an invalid trust anchor ID succeeded, want error")
+	}
+}
+
+const testTrustAnchorID = "32473.1"
+
+// loggableTBSCertificate returns tbs with its issuer replaced by the CA ID
+// name for trustAnchorID, as a Merkle Tree CA's issuance software builds it.
+func loggableTBSCertificate(t testing.TB, tbs []byte, trustAnchorID string) []byte {
+	t.Helper()
+	issuer, err := caIDName(trustAnchorID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return splice(elements(t, tbs), 3, issuer)
+}
+
+func TestToLoggableTBSCertificateLogEntry(t *testing.T) {
+	cert := newTestCertificate(t)
+	tbs := loggableTBSCertificate(t, cert.RawTBSCertificate, testTrustAnchorID)
+	entry, err := ToLoggableTBSCertificateLogEntry(tbs, testTrustAnchorID, crypto.SHA256)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := parseLogEntry(t, entry)
+
+	fields := elements(t, tbs)
+	spkiAlgorithm := elements(t, fields[6])[0]
+	wantHash := sha256.Sum256(fields[6])
+	for _, c := range []struct {
+		field     string
+		got, want []byte
+	}{
+		{"version", got.version, fields[0]},
+		{"issuer", got.issuer, fields[3]},
+		{"validity", got.validity, fields[4]},
+		{"subject", got.subject, cert.RawSubject},
+		{"subjectPublicKeyAlgorithm", got.spkiAlgorithm, spkiAlgorithm},
+		{"subjectPublicKeyInfoHash", got.spkiHash, wantHash[:]},
+		{"trailer", got.trailer, fields[7]},
+	} {
+		if !bytes.Equal(c.got, c.want) {
+			t.Errorf("%s = %x, want %x", c.field, c.got, c.want)
+		}
+	}
+}
+
+func TestToLoggableTBSCertificateLogEntryErrors(t *testing.T) {
+	cert := newTestCertificate(t)
+	tbs := loggableTBSCertificate(t, cert.RawTBSCertificate, testTrustAnchorID)
+	for _, tc := range []struct {
+		name          string
+		tbs           []byte
+		trustAnchorID string
+		hash          crypto.Hash
+		wantErr       error
+	}{
+		{"other trust anchor ID", tbs, "32473.2", crypto.SHA256, errIssuerMismatch},
+		{"longer trust anchor ID", tbs, testTrustAnchorID + ".1", crypto.SHA256, errIssuerMismatch},
+		{"classic issuer", cert.RawTBSCertificate, testTrustAnchorID, crypto.SHA256, errIssuerMismatch},
+		{"SHA-384", tbs, testTrustAnchorID, crypto.SHA384, errUnsupportedHash},
+		{"no hash", tbs, testTrustAnchorID, 0, errUnsupportedHash},
+		{"malformed TBSCertificate", tbs[:len(tbs)-1], testTrustAnchorID, crypto.SHA256, errMalformedTBSCertificate},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if entry, err := ToLoggableTBSCertificateLogEntry(tc.tbs, tc.trustAnchorID, tc.hash); !errors.Is(err, tc.wantErr) {
+				t.Errorf("ToLoggableTBSCertificateLogEntry = %x, %v; want error %v", entry, err, tc.wantErr)
+			}
+		})
+	}
+
+	if _, err := ToLoggableTBSCertificateLogEntry(tbs, "32473.01", crypto.SHA256); err == nil || !strings.Contains(err.Error(), "invalid trust anchor ID") {
+		t.Errorf("ToLoggableTBSCertificateLogEntry with an invalid trust anchor ID: error = %v, want an invalid trust anchor ID error", err)
 	}
 }
 

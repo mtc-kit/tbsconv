@@ -54,8 +54,9 @@
 //
 // The conversions are therefore lossy. A TBSCertificate produced by this
 // package is suitable for inspection and linting only, and must never be
-// signed by a real CA. A TBSCertificateLogEntry produced with a real trust
-// anchor ID is the entry that the Merkle Tree CA logs for the certificate.
+// signed by a real CA. A Merkle Tree CA must build the log entries that it
+// logs with [ToLoggableTBSCertificateLogEntry], which replaces nothing: it
+// requires the TBSCertificate's issuer to be the CA's CA ID name already.
 //
 // [FromMTC] converts a Merkle Tree Certificate, standalone or
 // landmark-relative, to a TBSCertificate for linting. It gives the same
@@ -75,6 +76,7 @@ package tbsconv
 
 import (
 	"bytes"
+	"crypto"
 	"crypto/sha256"
 	"encoding/asn1"
 	"errors"
@@ -101,7 +103,42 @@ var (
 	errMalformedLogEntry       = errors.New("tbsconv: malformed TBSCertificateLogEntry")
 	errMalformedCertificate    = errors.New("tbsconv: malformed Certificate")
 	errNotMTC                  = errors.New("tbsconv: signature algorithm is not id-alg-mtcProof")
+	errIssuerMismatch          = errors.New("tbsconv: issuer is not the CA ID name of the Merkle Tree CA")
+	errUnsupportedHash         = errors.New("tbsconv: unsupported hash function")
 )
+
+// ToLoggableTBSCertificateLogEntry converts a DER-encoded TBSCertificate to
+// the DER-encoded TBSCertificateLogEntry that the Merkle Tree CA with the given
+// trust anchor ID, in dotted decimal form such as "32473.1", appends to its
+// issuance log.
+//
+// Nothing is replaced. The TBSCertificate's issuer must already be the CA's CA
+// ID name, because the draft requires the issuer of the log entry, and of
+// every certificate issued from it, to be that name. Any other issuer is an
+// error, so a mismatch between the CA's issuance software and its issuance log
+// is detected before anything is logged. The serial number and signature
+// algorithm are dropped, the subject public key info is replaced by its
+// algorithm and hash, and all other fields are copied unmodified.
+//
+// hash is the hash function of the CA's issuance logs, which hashes the
+// subject public key info. Only [crypto.SHA256] is supported.
+func ToLoggableTBSCertificateLogEntry(tbsCertificate []byte, trustAnchorID string, hash crypto.Hash) ([]byte, error) {
+	if hash != crypto.SHA256 {
+		return nil, fmt.Errorf("%w: %v", errUnsupportedHash, hash)
+	}
+	issuer, err := caIDName(trustAnchorID)
+	if err != nil {
+		return nil, err
+	}
+	f, err := splitTBSCertificate(tbsCertificate)
+	if err != nil {
+		return nil, err
+	}
+	if !bytes.Equal(f.issuer, issuer) {
+		return nil, errIssuerMismatch
+	}
+	return buildLogEntry(f, f.issuer)
+}
 
 // ToTBSCertificateLogEntry converts a DER-encoded TBSCertificate to a
 // DER-encoded TBSCertificateLogEntry.

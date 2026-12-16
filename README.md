@@ -27,12 +27,15 @@ Convert between TBSCertificate and TBSCertificateLogEntry
   replaced by a dummy key unless `preservePQCKeys` is true.
 * **Issue MTCs from a classic CA (`TBSCertificate` → entry).** A CA's existing
   issuance software already builds `TBSCertificate`s from its certificate
-  profiles. To issue the same certificate as an MTC, the CA converts the
-  `TBSCertificate` with its own trust anchor ID and adds the resulting
-  `TBSCertificateLogEntry` to its issuance log. The `TBSCertificate`'s serial
-  number and signature algorithm are dropped and the subject public key is
-  hashed, as the draft requires. The CA keeps its profiles, request validation
-  and issuance software, and replaces signing each certificate with logging it.
+  profiles. To issue the same certificate as an MTC, the CA builds the
+  `TBSCertificate` with its own CA ID name as the issuer, converts it with
+  `ToLoggableTBSCertificateLogEntry` and its own trust anchor ID, and adds the
+  resulting `TBSCertificateLogEntry` to its issuance log. The conversion
+  replaces nothing: an issuer other than the CA's CA ID name is an error. The
+  `TBSCertificate`'s serial number and signature algorithm are dropped and
+  the subject public key is hashed, as the draft requires. The CA keeps its
+  profiles, request validation and issuance software, and replaces signing
+  each certificate with logging it.
 
 ## Installation
 
@@ -94,6 +97,10 @@ entry, err := tbsconv.ToTBSCertificateLogEntry(cert.RawTBSCertificate)
 
 // TBSCertificate -> TBSCertificateLogEntry for the CA with trust anchor ID 32473.1
 entry, err = tbsconv.ToTBSCertificateLogEntryWithIssuer(cert.RawTBSCertificate, "32473.1")
+
+// TBSCertificate whose issuer is the CA ID name for trust anchor ID 32473.1 ->
+// the TBSCertificateLogEntry that the CA logs
+entry, err = tbsconv.ToLoggableTBSCertificateLogEntry(tbsDER, "32473.1", crypto.SHA256)
 
 // TBSCertificateLogEntry -> TBSCertificate
 tbs, err := tbsconv.ToTBSCertificate(entry)

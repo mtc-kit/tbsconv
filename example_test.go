@@ -1,6 +1,7 @@
 package tbsconv_test
 
 import (
+	"crypto"
 	"crypto/x509"
 	"log"
 	"os"
@@ -38,6 +39,21 @@ func ExampleToTBSCertificateLogEntryWithIssuer() {
 	}
 	// The Merkle Tree CA with trust anchor ID 32473.1 can now add entry to its
 	// issuance log.
+	_ = entry
+}
+
+func ExampleToLoggableTBSCertificateLogEntry() {
+	// A TBSCertificate built by the CA's issuance software, whose issuer is
+	// the CA ID name of the Merkle Tree CA with trust anchor ID 32473.1.
+	tbs, err := os.ReadFile("tbs_cert.der")
+	if err != nil {
+		log.Fatal(err)
+	}
+	entry, err := tbsconv.ToLoggableTBSCertificateLogEntry(tbs, "32473.1", crypto.SHA256)
+	if err != nil {
+		log.Fatal(err)
+	}
+	// The Merkle Tree CA can now add entry to its issuance log.
 	_ = entry
 }
 
