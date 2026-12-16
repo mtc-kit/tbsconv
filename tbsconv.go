@@ -57,14 +57,15 @@
 // requires the TBSCertificate's signature algorithm to be id-alg-mtcProof and
 // its issuer to be the CA's CA ID name already.
 //
-// [FromMTC] converts a Merkle Tree Certificate, standalone or
+// [ToLintableCertificate] converts a Merkle Tree Certificate, standalone or
 // landmark-relative, to a TBSCertificate for linting. It gives the same
-// result as converting the certificate's log entry with [ToTBSCertificate]:
-// the serial number, signature algorithm and issuer are replaced by the dummy
-// values above. The difference is that it keeps the certificate's real
-// subject public key unless it is an ML-DSA key, which classic certificate
-// linters do not support. When it replaces an ML-DSA key, it also recomputes
-// the subjectKeyIdentifier from the dummy key by the same method.
+// result as converting the certificate's log entry with
+// [ToLintableTBSCertificate]: the serial number, signature algorithm and
+// issuer are replaced by the dummy values above. The difference is that it
+// keeps the certificate's real subject public key unless it is an ML-DSA key,
+// which classic certificate linters do not support. When it replaces an
+// ML-DSA key, it also recomputes the subjectKeyIdentifier from the dummy key
+// by the same method.
 //
 // All functions take and return DER encodings. A TBSCertificate can be
 // obtained from a parsed certificate with [crypto/x509.Certificate.RawTBSCertificate].
@@ -212,18 +213,20 @@ func buildLogEntry(f *tbsCertificateFields, issuer []byte) ([]byte, error) {
 	return b.Bytes()
 }
 
-// ToTBSCertificate converts a DER-encoded TBSCertificateLogEntry to a
-// DER-encoded TBSCertificate.
+// ToLintableTBSCertificate converts a DER-encoded TBSCertificateLogEntry to a
+// DER-encoded TBSCertificate for inspection and linting, which must never be
+// signed.
 //
 // The serial number, signature algorithm, issuer and subject public key info
 // are dummy values, as described in the package documentation. All other
 // fields are copied unmodified.
-func ToTBSCertificate(logEntry []byte) ([]byte, error) {
+func ToLintableTBSCertificate(logEntry []byte) ([]byte, error) {
 	return toTBSCertificate(logEntry, nil, nil)
 }
 
-// FromMTC converts a DER-encoded Merkle Tree Certificate, either standalone or
-// landmark-relative, to a DER-encoded TBSCertificate.
+// ToLintableCertificate converts a DER-encoded Merkle Tree Certificate, either
+// standalone or landmark-relative, to a DER-encoded TBSCertificate for
+// inspection and linting, which must never be signed.
 //
 // The certificate's signature algorithm must be id-alg-mtcProof. Its
 // signature value, the MTCProof, is not parsed or verified.
@@ -231,7 +234,7 @@ func ToTBSCertificate(logEntry []byte) ([]byte, error) {
 // The result keeps the certificate's version, validity, subject,
 // issuerUniqueID, subjectUniqueID and extensions unmodified, and replaces the
 // fields that classic certificate linters would reject with the same values
-// as [ToTBSCertificate] gives for the TBSCertificateLogEntry that the
+// as [ToLintableTBSCertificate] gives for the TBSCertificateLogEntry that the
 // certificate certifies:
 //
 //   - serialNumber, which holds the log number and index, becomes a positive
@@ -245,8 +248,8 @@ func ToTBSCertificate(logEntry []byte) ([]byte, error) {
 // If preservePQCKeys is false, an ML-DSA-44, ML-DSA-65 or ML-DSA-87 key, the
 // algorithms that the draft Chrome Quantum-resistant Root Program (CQRP)
 // policy allows for MTCs and that classic linters do not support, is replaced
-// by the dummy P-384 key, as in [ToTBSCertificate]. If preservePQCKeys is
-// true, such a key is kept too, for linters that can check it.
+// by the dummy P-384 key, as in [ToLintableTBSCertificate]. If preservePQCKeys
+// is true, such a key is kept too, for linters that can check it.
 //
 // If an ML-DSA key is replaced and the certificate has a subjectKeyIdentifier
 // extension, the key identifier is recomputed from the dummy key with the
@@ -255,7 +258,7 @@ func ToTBSCertificate(logEntry []byte) ([]byte, error) {
 // methods are methods 1 and 2 of RFC 5280, Section 4.2.1.2, and methods 1 to 4
 // of RFC 7093, Section 2, with SHA-1, SHA-256, SHA-384 or SHA-512 for method 4.
 // A key identifier computed by any other method is kept unchanged.
-func FromMTC(mtc []byte, preservePQCKeys bool) ([]byte, error) {
+func ToLintableCertificate(mtc []byte, preservePQCKeys bool) ([]byte, error) {
 	input := cryptobyte.String(mtc)
 	var body, tbs, signatureAlgorithm cryptobyte.String
 	switch {

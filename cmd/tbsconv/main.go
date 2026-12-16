@@ -85,11 +85,11 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		pemType = "TBS CERTIFICATE LOG ENTRY"
 	case "fromentry":
 		if in, err = logEntry(in); err == nil {
-			out, err = tbsconv.ToTBSCertificate(in)
+			out, err = tbsconv.ToLintableTBSCertificate(in)
 		}
 		pemType = "TBS CERTIFICATE"
 	case "frommtc":
-		out, err = tbsconv.FromMTC(in, *preservePQC)
+		out, err = tbsconv.ToLintableCertificate(in, *preservePQC)
 		pemType = "TBS CERTIFICATE"
 	}
 	if err != nil {

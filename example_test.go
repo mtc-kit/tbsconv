@@ -24,12 +24,12 @@ func ExampleToLoggableTBSCertificateLogEntry() {
 	_ = entry
 }
 
-func ExampleToTBSCertificate() {
+func ExampleToLintableTBSCertificate() {
 	entry, err := os.ReadFile("tbs_cert_entry.der")
 	if err != nil {
 		log.Fatal(err)
 	}
-	tbs, err := tbsconv.ToTBSCertificate(entry)
+	tbs, err := tbsconv.ToLintableTBSCertificate(entry)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -38,13 +38,13 @@ func ExampleToTBSCertificate() {
 	_ = tbs
 }
 
-func ExampleFromMTC() {
+func ExampleToLintableCertificate() {
 	// A standalone or landmark-relative Merkle Tree Certificate.
 	mtc, err := os.ReadFile("mtc.der")
 	if err != nil {
 		log.Fatal(err)
 	}
-	tbs, err := tbsconv.FromMTC(mtc, false)
+	tbs, err := tbsconv.ToLintableCertificate(mtc, false)
 	if err != nil {
 		log.Fatal(err)
 	}

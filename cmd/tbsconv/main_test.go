@@ -203,7 +203,7 @@ func TestToEntryCertificateFraming(t *testing.T) {
 
 func TestFromEntry(t *testing.T) {
 	entry := testEntry(t, testMTC(t, nil))
-	want, err := tbsconv.ToTBSCertificate(entry)
+	want, err := tbsconv.ToLintableTBSCertificate(entry)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -264,7 +264,7 @@ func testMTC(t *testing.T, spki []byte) []byte {
 
 func TestFromMTC(t *testing.T) {
 	mtc := testMTC(t, nil)
-	want, err := tbsconv.FromMTC(mtc, false)
+	want, err := tbsconv.ToLintableCertificate(mtc, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -282,12 +282,12 @@ func TestFromMTCPreservePQC(t *testing.T) {
 	spki := []byte{0x30, 0x12, 0x30, 0x0b, 0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x03, 0x11, 0x03, 0x03, 0x00, 0x01, 0x02}
 	mtc := testMTC(t, spki)
 	for _, preserve := range []bool{false, true} {
-		want, err := tbsconv.FromMTC(mtc, preserve)
+		want, err := tbsconv.ToLintableCertificate(mtc, preserve)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if bytes.Contains(want, spki) != preserve {
-			t.Fatalf("FromMTC(mtc, %t) = %x, want ML-DSA key kept = %t", preserve, want, preserve)
+			t.Fatalf("ToLintableCertificate(mtc, %t) = %x, want ML-DSA key kept = %t", preserve, want, preserve)
 		}
 		args := []string{"frommtc"}
 		if preserve {
@@ -300,11 +300,11 @@ func TestFromMTCPreservePQC(t *testing.T) {
 func TestPEMOutput(t *testing.T) {
 	mtc := testMTC(t, nil)
 	entry := testEntry(t, mtc)
-	tbs, err := tbsconv.ToTBSCertificate(entry)
+	tbs, err := tbsconv.ToLintableTBSCertificate(entry)
 	if err != nil {
 		t.Fatal(err)
 	}
-	mtcTBS, err := tbsconv.FromMTC(mtc, false)
+	mtcTBS, err := tbsconv.ToLintableCertificate(mtc, false)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -18,13 +18,13 @@ Convert between TBSCertificate and TBSCertificateLogEntry
   unchanged.
 * **Lint issued MTCs (MTC → `TBSCertificate`).** A standalone or
   landmark-relative Merkle Tree Certificate is signed with `id-alg-mtcProof`
-  and has a CA ID name as its issuer, which classic linters do not
-  understand. `FromMTC` gives the same `TBSCertificate` as converting the
+  and has a CA ID name as its issuer, which classic linters do not understand.
+  `ToLintableCertificate` gives the same `TBSCertificate` as converting the
   certificate's log entry: the serial number, signature algorithm and issuer
-  are replaced by the dummy values that `ToTBSCertificate` uses, so linters do
-  not reject them. Unlike `ToTBSCertificate`, it keeps the certificate's real
-  subject public key, so linters can check the key too. ML-DSA keys are
-  replaced by a dummy key unless `preservePQCKeys` is true.
+  are replaced by the dummy values that `ToLintableTBSCertificate` uses, so
+  linters do not reject them. Unlike `ToLintableTBSCertificate`, it keeps the
+  certificate's real subject public key, so linters can check the key too.
+  ML-DSA keys are replaced by a dummy key unless `preservePQCKeys` is true.
 * **Issue MTCs from a classic CA (`TBSCertificate` → entry).** A CA's existing
   issuance software already builds `TBSCertificate`s from its certificate
   profiles. To issue the same certificate as an MTC, the CA builds the
@@ -99,14 +99,14 @@ tbsconv frommtc -pem mtc.pem > tbs.pem
 entry, err := tbsconv.ToLoggableTBSCertificateLogEntry(tbsDER, "32473.1", crypto.SHA256)
 
 // TBSCertificateLogEntry -> TBSCertificate
-tbs, err := tbsconv.ToTBSCertificate(entry)
+tbs, err := tbsconv.ToLintableTBSCertificate(entry)
 
 // Merkle Tree Certificate (standalone or landmark-relative) -> TBSCertificate,
 // replacing an ML-DSA subject public key with a dummy P-384 key
-tbs, err = tbsconv.FromMTC(mtcDER, false)
+tbs, err = tbsconv.ToLintableCertificate(mtcDER, false)
 
 // The same, but keeping an ML-DSA subject public key
-tbs, err = tbsconv.FromMTC(mtcDER, true)
+tbs, err = tbsconv.ToLintableCertificate(mtcDER, true)
 ```
 
 All functions take and return complete DER encodings. In an `MTCLogEntry`,
@@ -153,20 +153,20 @@ The library copies fields byte for byte, so it never re-encodes them.
   integrated by [pkimetal](https://github.com/pkimetal/pkimetal). The original
   `subjectPublicKeyAlgorithm` is not preserved.
 * **Subject public key in a `TBSCertificate` converted from an MTC.** An MTC
-  carries the real subject public key, so `FromMTC` keeps it, letting classic
-  linters report any problems with it. The exception is an ML-DSA-44,
-  ML-DSA-65 or ML-DSA-87 key. The MTC draft does not restrict key algorithms,
-  but these are the ones that the draft Chrome Quantum-resistant Root Program
-  (CQRP) policy allows for MTCs, and classic linters do not support them. Such
-  a key is replaced by the dummy P-384 key described above, unless
-  `preservePQCKeys` is true (`-preserve-pqc` on the command line), for linters
-  that can check ML-DSA keys.
+  carries the real subject public key, so `ToLintableCertificate` keeps it,
+  letting classic linters report any problems with it. The exception is an
+  ML-DSA-44, ML-DSA-65 or ML-DSA-87 key. The MTC draft does not restrict key
+  algorithms, but these are the ones that the draft Chrome Quantum-resistant
+  Root Program (CQRP) policy allows for MTCs, and classic linters do not
+  support them. Such a key is replaced by the dummy P-384 key described above,
+  unless `preservePQCKeys` is true (`-preserve-pqc` on the command line), for
+  linters that can check ML-DSA keys.
 * **Subject key identifier in a `TBSCertificate` converted from an MTC.** When
-  `FromMTC` replaces an ML-DSA key, it finds the method that computes the
-  `subjectKeyIdentifier` extension's key identifier from the ML-DSA key. It
-  then replaces the key identifier with the result of the same method on the
-  dummy key, so linters such as pkilint report the method that the
-  certificate uses. The known methods are methods 1 and 2 of
+  `ToLintableCertificate` replaces an ML-DSA key, it finds the method that
+  computes the `subjectKeyIdentifier` extension's key identifier from the
+  ML-DSA key. It then replaces the key identifier with the result of the same
+  method on the dummy key, so linters such as pkilint report the method that
+  the certificate uses. The known methods are methods 1 and 2 of
   [RFC 5280](https://www.rfc-editor.org/rfc/rfc5280#section-4.2.1.2) and
   methods 1 to 4 of [RFC 7093](https://www.rfc-editor.org/rfc/rfc7093#section-2).
   For method 4, the hash can be SHA-1, SHA-256, SHA-384 or SHA-512. A key
@@ -175,9 +175,10 @@ The library copies fields byte for byte, so it never re-encodes them.
   unchanged, because the log entry does not carry the key.
 * **Serial number in a `TBSCertificate`.** The serial number is a positive
   16-octet integer taken from the SHA-256 hash of the log entry. As a result,
-  the output is deterministic and distinct entries get distinct serial numbers.
-  For an MTC, the log entry is the one that the certificate certifies, so
-  `FromMTC` gives the same serial number as `ToTBSCertificate` on that entry.
+  the output is deterministic and distinct entries get distinct serial
+  numbers. For an MTC, the log entry is the one that the certificate
+  certifies, so `ToLintableCertificate` gives the same serial number as
+  `ToLintableTBSCertificate` on that entry.
 * **Signature algorithm in a `TBSCertificate`.** The library uses
   `ecdsa-with-SHA384` with the parameters omitted.
 
