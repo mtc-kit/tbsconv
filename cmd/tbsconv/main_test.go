@@ -103,7 +103,7 @@ const testTrustAnchorID = "32473.1"
 // testEntry returns the TBSCertificateLogEntry of a Merkle Tree Certificate.
 func testEntry(t *testing.T, mtc []byte) []byte {
 	t.Helper()
-	entry, err := tbsconv.ToLoggableTBSCertificateLogEntry(mtcTBSCertificate(t, mtc), testTrustAnchorID, crypto.SHA256)
+	entry, err := tbsconv.TBSCertificateToLoggableTBSCertificateLogEntry(mtcTBSCertificate(t, mtc), testTrustAnchorID, crypto.SHA256)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,14 +122,14 @@ func mtcTBSCertificate(t *testing.T, mtc []byte) []byte {
 	return tbs
 }
 
-func TestToEntry(t *testing.T) {
+func TestTBSToLoggableEntry(t *testing.T) {
 	// A Merkle Tree Certificate has the signature algorithm and issuer that
-	// toentry requires.
+	// tbs-to-loggable-entry requires.
 	mtc := testMTC(t, nil)
 	tbs := mtcTBSCertificate(t, mtc)
 	want := testEntry(t, mtc)
 	mtcPEM := pemEncode("CERTIFICATE", mtc)
-	id := []string{"toentry", "-trust-anchor-id", testTrustAnchorID}
+	id := []string{"tbs-to-loggable-entry", "-trust-anchor-id", testTrustAnchorID}
 	with := func(args ...string) []string { return append(append([]string{}, id...), args...) }
 	checkOutput(t, map[string]testCase{
 		"Certificate DER file":     {nil, with(writeFile(t, mtc))},
@@ -139,11 +139,11 @@ func TestToEntry(t *testing.T) {
 		"PEM with blank lines":     {append([]byte("\n\n"), mtcPEM...), with()},
 		"TBSCertificate DER stdin": {tbs, with()},
 		"TBSCertificate PEM stdin": {pemEncode("TBS CERTIFICATE", tbs), with()},
-		"-trust-anchor-id=value":   {mtc, []string{"toentry", "-trust-anchor-id=" + testTrustAnchorID}},
+		"-trust-anchor-id=value":   {mtc, []string{"tbs-to-loggable-entry", "-trust-anchor-id=" + testTrustAnchorID}},
 	}, want)
 }
 
-func TestToEntryTrustAnchorID(t *testing.T) {
+func TestTBSToLoggableEntryTrustAnchorID(t *testing.T) {
 	mtc := testMTC(t, nil)
 	cert := testCertificate(t)
 	for name, c := range map[string]struct {
@@ -155,14 +155,14 @@ func TestToEntryTrustAnchorID(t *testing.T) {
 		"invalid trust anchor ID": {mtc, "32473.01", "invalid trust anchor ID"},
 		"classic Certificate":     {cert.Raw, testTrustAnchorID, "not id-alg-mtcProof"},
 	} {
-		out, stderr, status := runTool(c.stdin, "toentry", "-trust-anchor-id", c.trustAnchorID)
+		out, stderr, status := runTool(c.stdin, "tbs-to-loggable-entry", "-trust-anchor-id", c.trustAnchorID)
 		if status != 1 || len(out) != 0 || !strings.Contains(stderr, c.wantErr) {
 			t.Errorf("%s: exit status %d, output %x, stderr %q; want status 1 and %q", name, status, out, stderr, c.wantErr)
 		}
 	}
 }
 
-func TestToEntryCertificateFraming(t *testing.T) {
+func TestTBSToLoggableEntryCertificateFraming(t *testing.T) {
 	cert := testCertificate(t)
 	body := cryptobyte.String(contentsOctets(t, cert.Raw))
 	var tbs, algorithm, signature cryptobyte.String
@@ -193,7 +193,7 @@ func TestToEntryCertificateFraming(t *testing.T) {
 		"extra Certificate field":   sequence(tbs, algorithm, signature, []byte{0x05, 0x00}),
 	} {
 		t.Run(name, func(t *testing.T) {
-			out, stderr, status := runTool(input, "toentry", "-trust-anchor-id", testTrustAnchorID)
+			out, stderr, status := runTool(input, "tbs-to-loggable-entry", "-trust-anchor-id", testTrustAnchorID)
 			if status != 1 || len(out) != 0 || !strings.Contains(stderr, "malformed Certificate") {
 				t.Errorf("exit status %d, output %x, stderr %q; want status 1 and malformed Certificate", status, out, stderr)
 			}
@@ -201,17 +201,17 @@ func TestToEntryCertificateFraming(t *testing.T) {
 	}
 }
 
-func TestFromEntry(t *testing.T) {
+func TestEntryToLintableTBS(t *testing.T) {
 	entry := testEntry(t, testMTC(t, nil))
-	want, err := tbsconv.ToLintableTBSCertificate(entry)
+	want, err := tbsconv.TBSCertificateLogEntryToLintableTBSCertificate(entry)
 	if err != nil {
 		t.Fatal(err)
 	}
 	checkOutput(t, map[string]testCase{
-		"DER file":        {nil, []string{"fromentry", writeFile(t, entry)}},
-		"DER stdin":       {entry, []string{"fromentry"}},
-		"PEM stdin":       {pemEncode("TBS CERTIFICATE LOG ENTRY", entry), []string{"fromentry"}},
-		"contents octets": {contentsOctets(t, entry), []string{"fromentry"}},
+		"DER file":        {nil, []string{"entry-to-lintable-tbs", writeFile(t, entry)}},
+		"DER stdin":       {entry, []string{"entry-to-lintable-tbs"}},
+		"PEM stdin":       {pemEncode("TBS CERTIFICATE LOG ENTRY", entry), []string{"entry-to-lintable-tbs"}},
+		"contents octets": {contentsOctets(t, entry), []string{"entry-to-lintable-tbs"}},
 	}, want)
 }
 
@@ -262,34 +262,34 @@ func testMTC(t *testing.T, spki []byte) []byte {
 	return b.BytesOrPanic()
 }
 
-func TestFromMTC(t *testing.T) {
+func TestMTCToLintableTBS(t *testing.T) {
 	mtc := testMTC(t, nil)
-	want, err := tbsconv.ToLintableCertificate(mtc, false)
+	want, err := tbsconv.MTCToLintableTBSCertificate(mtc, false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	mtcPEM := pemEncode("CERTIFICATE", mtc)
 	checkOutput(t, map[string]testCase{
-		"DER file":  {nil, []string{"frommtc", writeFile(t, mtc)}},
-		"PEM file":  {nil, []string{"frommtc", writeFile(t, mtcPEM)}},
-		"DER stdin": {mtc, []string{"frommtc"}},
-		"PEM stdin": {mtcPEM, []string{"frommtc", "-"}},
+		"DER file":  {nil, []string{"mtc-to-lintable-tbs", writeFile(t, mtc)}},
+		"PEM file":  {nil, []string{"mtc-to-lintable-tbs", writeFile(t, mtcPEM)}},
+		"DER stdin": {mtc, []string{"mtc-to-lintable-tbs"}},
+		"PEM stdin": {mtcPEM, []string{"mtc-to-lintable-tbs", "-"}},
 	}, want)
 }
 
-func TestFromMTCPreservePQC(t *testing.T) {
+func TestMTCToLintableTBSPreservePQC(t *testing.T) {
 	// An id-ml-dsa-44 SubjectPublicKeyInfo with a placeholder key.
 	spki := []byte{0x30, 0x12, 0x30, 0x0b, 0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x03, 0x11, 0x03, 0x03, 0x00, 0x01, 0x02}
 	mtc := testMTC(t, spki)
 	for _, preserve := range []bool{false, true} {
-		want, err := tbsconv.ToLintableCertificate(mtc, preserve)
+		want, err := tbsconv.MTCToLintableTBSCertificate(mtc, preserve)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if bytes.Contains(want, spki) != preserve {
-			t.Fatalf("ToLintableCertificate(mtc, %t) = %x, want ML-DSA key kept = %t", preserve, want, preserve)
+			t.Fatalf("MTCToLintableTBSCertificate(mtc, %t) = %x, want ML-DSA key kept = %t", preserve, want, preserve)
 		}
-		args := []string{"frommtc"}
+		args := []string{"mtc-to-lintable-tbs"}
 		if preserve {
 			args = append(args, "-preserve-pqc")
 		}
@@ -300,11 +300,11 @@ func TestFromMTCPreservePQC(t *testing.T) {
 func TestPEMOutput(t *testing.T) {
 	mtc := testMTC(t, nil)
 	entry := testEntry(t, mtc)
-	tbs, err := tbsconv.ToLintableTBSCertificate(entry)
+	tbs, err := tbsconv.TBSCertificateLogEntryToLintableTBSCertificate(entry)
 	if err != nil {
 		t.Fatal(err)
 	}
-	mtcTBS, err := tbsconv.ToLintableCertificate(mtc, false)
+	mtcTBS, err := tbsconv.MTCToLintableTBSCertificate(mtc, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -314,9 +314,9 @@ func TestPEMOutput(t *testing.T) {
 		blockType string
 		want      []byte
 	}{
-		{mtc, []string{"toentry", "-trust-anchor-id", testTrustAnchorID, "-pem"}, "TBS CERTIFICATE LOG ENTRY", entry},
-		{entry, []string{"fromentry", "-pem"}, "TBS CERTIFICATE", tbs},
-		{mtc, []string{"frommtc", "-pem"}, "TBS CERTIFICATE", mtcTBS},
+		{mtc, []string{"tbs-to-loggable-entry", "-trust-anchor-id", testTrustAnchorID, "-pem"}, "TBS CERTIFICATE LOG ENTRY", entry},
+		{entry, []string{"entry-to-lintable-tbs", "-pem"}, "TBS CERTIFICATE", tbs},
+		{mtc, []string{"mtc-to-lintable-tbs", "-pem"}, "TBS CERTIFICATE", mtcTBS},
 	} {
 		out, stderr, status := runTool(c.stdin, c.args...)
 		if status != 0 {
@@ -340,18 +340,18 @@ func TestUsage(t *testing.T) {
 		nil,
 		{"bogus"},
 		{"entry"},
-		{"-pem", "toentry"},
-		{"toentry"},
-		{"toentry", "-pem"},
-		{"toentry", "-trust-anchor-id", ""},
-		{"toentry", "-issuer", testTrustAnchorID},
-		{"toentry", "-trust-anchor-id", testTrustAnchorID, "-bogus"},
-		{"toentry", "-trust-anchor-id", testTrustAnchorID, "a", "b"},
-		{"toentry", "-trust-anchor-id", testTrustAnchorID, "-preserve-pqc"},
-		{"fromentry", "-trust-anchor-id", testTrustAnchorID},
-		{"frommtc", "-trust-anchor-id", testTrustAnchorID},
-		{"frommtc", "a", "b"},
-		{"fromentry", "-preserve-pqc"},
+		{"-pem", "tbs-to-loggable-entry"},
+		{"tbs-to-loggable-entry"},
+		{"tbs-to-loggable-entry", "-pem"},
+		{"tbs-to-loggable-entry", "-trust-anchor-id", ""},
+		{"tbs-to-loggable-entry", "-issuer", testTrustAnchorID},
+		{"tbs-to-loggable-entry", "-trust-anchor-id", testTrustAnchorID, "-bogus"},
+		{"tbs-to-loggable-entry", "-trust-anchor-id", testTrustAnchorID, "a", "b"},
+		{"tbs-to-loggable-entry", "-trust-anchor-id", testTrustAnchorID, "-preserve-pqc"},
+		{"entry-to-lintable-tbs", "-trust-anchor-id", testTrustAnchorID},
+		{"mtc-to-lintable-tbs", "-trust-anchor-id", testTrustAnchorID},
+		{"mtc-to-lintable-tbs", "a", "b"},
+		{"entry-to-lintable-tbs", "-preserve-pqc"},
 	} {
 		out, stderr, status := runTool(cert.Raw, args...)
 		if status != 2 || len(out) != 0 || !strings.Contains(stderr, "Usage:") {
@@ -359,7 +359,7 @@ func TestUsage(t *testing.T) {
 		}
 	}
 
-	out, stderr, status := runTool(nil, "toentry", "-h")
+	out, stderr, status := runTool(nil, "tbs-to-loggable-entry", "-h")
 	if status != 0 || len(out) != 0 || !strings.Contains(stderr, "Usage:") {
 		t.Errorf("-h: exit status %d, output %x, stderr %q; want status 0 and usage", status, out, stderr)
 	}
@@ -369,25 +369,25 @@ func TestErrors(t *testing.T) {
 	cert := testCertificate(t)
 	mtc := testMTC(t, nil)
 	entry := testEntry(t, mtc)
-	toentry := func(args ...string) []string {
-		return append([]string{"toentry", "-trust-anchor-id", testTrustAnchorID}, args...)
+	loggableEntryArgs := func(args ...string) []string {
+		return append([]string{"tbs-to-loggable-entry", "-trust-anchor-id", testTrustAnchorID}, args...)
 	}
 	for name, c := range map[string]struct {
 		testCase
 		wantErr string
 	}{
-		"missing file":                   {testCase{nil, toentry(filepath.Join(t.TempDir(), "missing"))}, "missing"},
-		"malformed PEM":                  {testCase{[]byte("-----BEGIN CERTIFICATE-----\n!!!\n"), toentry()}, "standard input: malformed PEM"},
-		"empty input":                    {testCase{nil, toentry()}, "malformed TBSCertificate: outer SEQUENCE"},
-		"empty TBSCertificate":           {testCase{[]byte{0x30, 0x00}, toentry()}, "malformed TBSCertificate: serialNumber"},
-		"log entry to toentry":           {testCase{entry, toentry()}, "malformed TBSCertificate"},
-		"TBSCertificate trailing DER":    {testCase{append(bytes.Clone(mtcTBSCertificate(t, mtc)), 0), toentry()}, "malformed TBSCertificate: trailing data"},
-		"empty log entry":                {testCase{[]byte{0x30, 0x00}, []string{"fromentry"}}, "malformed TBSCertificateLogEntry: issuer"},
-		"Certificate to fromentry":       {testCase{cert.Raw, []string{"fromentry"}}, "malformed TBSCertificateLogEntry"},
-		"TBSCertificate to fromentry":    {testCase{cert.RawTBSCertificate, []string{"fromentry"}}, "malformed TBSCertificateLogEntry"},
-		"classic Certificate to frommtc": {testCase{cert.Raw, []string{"frommtc"}}, "not id-alg-mtcProof"},
-		"TBSCertificate to frommtc":      {testCase{cert.RawTBSCertificate, []string{"frommtc"}}, "malformed Certificate"},
-		"empty input to frommtc":         {testCase{nil, []string{"frommtc"}}, "malformed Certificate: outer SEQUENCE"},
+		"missing file":                               {testCase{nil, loggableEntryArgs(filepath.Join(t.TempDir(), "missing"))}, "missing"},
+		"malformed PEM":                              {testCase{[]byte("-----BEGIN CERTIFICATE-----\n!!!\n"), loggableEntryArgs()}, "standard input: malformed PEM"},
+		"empty input":                                {testCase{nil, loggableEntryArgs()}, "malformed TBSCertificate: outer SEQUENCE"},
+		"empty TBSCertificate":                       {testCase{[]byte{0x30, 0x00}, loggableEntryArgs()}, "malformed TBSCertificate: serialNumber"},
+		"log entry to tbs-to-loggable-entry":         {testCase{entry, loggableEntryArgs()}, "malformed TBSCertificate"},
+		"TBSCertificate trailing DER":                {testCase{append(bytes.Clone(mtcTBSCertificate(t, mtc)), 0), loggableEntryArgs()}, "malformed TBSCertificate: trailing data"},
+		"empty log entry":                            {testCase{[]byte{0x30, 0x00}, []string{"entry-to-lintable-tbs"}}, "malformed TBSCertificateLogEntry: issuer"},
+		"Certificate to entry-to-lintable-tbs":       {testCase{cert.Raw, []string{"entry-to-lintable-tbs"}}, "malformed TBSCertificateLogEntry"},
+		"TBSCertificate to entry-to-lintable-tbs":    {testCase{cert.RawTBSCertificate, []string{"entry-to-lintable-tbs"}}, "malformed TBSCertificateLogEntry"},
+		"classic Certificate to mtc-to-lintable-tbs": {testCase{cert.Raw, []string{"mtc-to-lintable-tbs"}}, "not id-alg-mtcProof"},
+		"TBSCertificate to mtc-to-lintable-tbs":      {testCase{cert.RawTBSCertificate, []string{"mtc-to-lintable-tbs"}}, "malformed Certificate"},
+		"empty input to mtc-to-lintable-tbs":         {testCase{nil, []string{"mtc-to-lintable-tbs"}}, "malformed Certificate: outer SEQUENCE"},
 	} {
 		out, stderr, status := runTool(c.stdin, c.args...)
 		if status != 1 || len(out) != 0 || !strings.Contains(stderr, c.wantErr) {

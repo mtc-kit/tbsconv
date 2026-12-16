@@ -19,24 +19,26 @@ Convert between TBSCertificate and TBSCertificateLogEntry
 * **Lint issued MTCs (MTC → `TBSCertificate`).** A standalone or
   landmark-relative Merkle Tree Certificate is signed with `id-alg-mtcProof`
   and has a CA ID name as its issuer, which classic linters do not understand.
-  `ToLintableCertificate` gives the same `TBSCertificate` as converting the
-  certificate's log entry: the serial number, signature algorithm and issuer
-  are replaced by the dummy values that `ToLintableTBSCertificate` uses, so
-  linters do not reject them. Unlike `ToLintableTBSCertificate`, it keeps the
-  certificate's real subject public key, so linters can check the key too.
-  ML-DSA keys are replaced by a dummy key unless `preservePQCKeys` is true.
+  `MTCToLintableTBSCertificate` gives the same `TBSCertificate` as converting
+  the certificate's log entry: the serial number, signature algorithm and
+  issuer are replaced by the dummy values that
+  `TBSCertificateLogEntryToLintableTBSCertificate` uses, so linters do not
+  reject them. Unlike `TBSCertificateLogEntryToLintableTBSCertificate`, it
+  keeps the certificate's real subject public key, so linters can check the
+  key too. ML-DSA keys are replaced by a dummy key unless `preservePQCKeys` is
+  true.
 * **Issue MTCs from a classic CA (`TBSCertificate` → entry).** A CA's existing
   issuance software already builds `TBSCertificate`s from its certificate
   profiles. To issue the same certificate as an MTC, the CA builds the
   `TBSCertificate` with `id-alg-mtcProof` as the signature algorithm and its
   own CA ID name as the issuer, converts it with
-  `ToLoggableTBSCertificateLogEntry` and its own trust anchor ID, and adds the
-  resulting `TBSCertificateLogEntry` to its issuance log. The conversion
-  replaces nothing: any other signature algorithm or issuer is an error. The
-  `TBSCertificate`'s serial number and signature algorithm are dropped and
-  the subject public key is hashed, as the draft requires. The CA keeps its
-  profiles, request validation and issuance software, and replaces signing
-  each certificate with logging it.
+  `TBSCertificateToLoggableTBSCertificateLogEntry` and its own trust anchor
+  ID, and adds the resulting `TBSCertificateLogEntry` to its issuance log. The
+  conversion replaces nothing: any other signature algorithm or issuer is an
+  error. The `TBSCertificate`'s serial number and signature algorithm are
+  dropped and the subject public key is hashed, as the draft requires. The CA
+  keeps its profiles, request validation and issuance software, and replaces
+  signing each certificate with logging it.
 
 ## Installation
 
@@ -55,39 +57,43 @@ go install github.com/mtc-kit/tbsconv/cmd/tbsconv@latest
 ## Command-line usage
 
 ```
-tbsconv toentry -trust-anchor-id id [-pem] [file]
-tbsconv fromentry [-pem] [file]
-tbsconv frommtc [-preserve-pqc] [-pem] [file]
+tbsconv tbs-to-loggable-entry -trust-anchor-id id [-pem] [file]
+tbsconv entry-to-lintable-tbs [-pem] [file]
+tbsconv mtc-to-lintable-tbs [-preserve-pqc] [-pem] [file]
 ```
 
-* `toentry` converts a `Certificate` or `TBSCertificate` to the
+* `tbs-to-loggable-entry` converts a `Certificate` or `TBSCertificate` to the
   `TBSCertificateLogEntry` that the Merkle Tree CA with the given trust anchor
-  ID, such as `32473.1`, logs, as `ToLoggableTBSCertificateLogEntry` does with
-  SHA-256. The signature algorithm must be `id-alg-mtcProof` and the issuer
-  must be the CA's CA ID name. A Merkle Tree Certificate is accepted too, and
-  gives the log entry that it certifies.
-* `fromentry` converts a `TBSCertificateLogEntry` to a `TBSCertificate`. The
-  input can also be just the contents octets, as found in an `MTCLogEntry`.
-* `frommtc` converts a standalone or landmark-relative Merkle Tree
+  ID, such as `32473.1`, logs, as
+  `TBSCertificateToLoggableTBSCertificateLogEntry` does with SHA-256. The
+  signature algorithm must be `id-alg-mtcProof` and the issuer must be the
+  CA's CA ID name. A Merkle Tree Certificate is accepted too, and gives the
+  log entry that it certifies.
+* `entry-to-lintable-tbs` converts a `TBSCertificateLogEntry` to a
+  `TBSCertificate`. The input can also be just the contents octets, as found
+  in an `MTCLogEntry`.
+* `mtc-to-lintable-tbs` converts a standalone or landmark-relative Merkle Tree
   Certificate to a `TBSCertificate`. Its signature algorithm must be
   `id-alg-mtcProof`. The serial number, signature algorithm and issuer are
-  replaced by the same dummy values as for `fromentry`. The subject public key
-  is kept unless it is an ML-DSA key (see [Dummy values](#dummy-values)).
-  With `-preserve-pqc`, ML-DSA keys are kept too.
+  replaced by the same dummy values as for `entry-to-lintable-tbs`. The
+  subject public key is kept unless it is an ML-DSA key (see
+  [Dummy values](#dummy-values)). With `-preserve-pqc`, ML-DSA keys are kept
+  too.
 
 The tool reads `file`, or standard input if `file` is omitted or `-`. The input
 can be DER or PEM. The output goes to standard output as DER, or as PEM with
 `-pem`.
 
-For `toentry` and `frommtc`, a Certificate's outer DER SEQUENCE must contain,
-in order, a `tbsCertificate` SEQUENCE, a `signatureAlgorithm` SEQUENCE, and a
-`signatureValue` BIT STRING, with no trailing bytes inside or after the outer
-SEQUENCE. The signature, or the MTCProof for `frommtc`, is not verified.
+For `tbs-to-loggable-entry` and `mtc-to-lintable-tbs`, a Certificate's outer
+DER SEQUENCE must contain, in order, a `tbsCertificate` SEQUENCE, a
+`signatureAlgorithm` SEQUENCE, and a `signatureValue` BIT STRING, with no
+trailing bytes inside or after the outer SEQUENCE. The signature, or the
+MTCProof for `mtc-to-lintable-tbs`, is not verified.
 
 ```sh
-tbsconv toentry -trust-anchor-id 32473.1 -pem tbs.pem > entry.pem
-tbsconv fromentry entry.pem | openssl asn1parse -inform DER -i
-tbsconv frommtc -pem mtc.pem > tbs.pem
+tbsconv tbs-to-loggable-entry -trust-anchor-id 32473.1 -pem tbs.pem > entry.pem
+tbsconv entry-to-lintable-tbs entry.pem | openssl asn1parse -inform DER -i
+tbsconv mtc-to-lintable-tbs -pem mtc.pem > tbs.pem
 ```
 
 ## Library usage
@@ -96,17 +102,19 @@ tbsconv frommtc -pem mtc.pem > tbs.pem
 // TBSCertificate whose signature algorithm is id-alg-mtcProof and whose
 // issuer is the CA ID name for trust anchor ID 32473.1 -> the
 // TBSCertificateLogEntry that the CA logs
-entry, err := tbsconv.ToLoggableTBSCertificateLogEntry(tbsDER, "32473.1", crypto.SHA256)
+entry, err := tbsconv.TBSCertificateToLoggableTBSCertificateLogEntry(
+	tbsDER, "32473.1", crypto.SHA256,
+)
 
 // TBSCertificateLogEntry -> TBSCertificate
-tbs, err := tbsconv.ToLintableTBSCertificate(entry)
+tbs, err := tbsconv.TBSCertificateLogEntryToLintableTBSCertificate(entry)
 
 // Merkle Tree Certificate (standalone or landmark-relative) -> TBSCertificate,
 // replacing an ML-DSA subject public key with a dummy P-384 key
-tbs, err = tbsconv.ToLintableCertificate(mtcDER, false)
+tbs, err = tbsconv.MTCToLintableTBSCertificate(mtcDER, false)
 
 // The same, but keeping an ML-DSA subject public key
-tbs, err = tbsconv.ToLintableCertificate(mtcDER, true)
+tbs, err = tbsconv.MTCToLintableTBSCertificate(mtcDER, true)
 ```
 
 All functions take and return complete DER encodings. In an `MTCLogEntry`,
@@ -153,8 +161,8 @@ The library copies fields byte for byte, so it never re-encodes them.
   integrated by [pkimetal](https://github.com/pkimetal/pkimetal). The original
   `subjectPublicKeyAlgorithm` is not preserved.
 * **Subject public key in a `TBSCertificate` converted from an MTC.** An MTC
-  carries the real subject public key, so `ToLintableCertificate` keeps it,
-  letting classic linters report any problems with it. The exception is an
+  carries the real subject public key, so `MTCToLintableTBSCertificate` keeps
+  it, letting classic linters report any problems with it. The exception is an
   ML-DSA-44, ML-DSA-65 or ML-DSA-87 key. The MTC draft does not restrict key
   algorithms, but these are the ones that the draft Chrome Quantum-resistant
   Root Program (CQRP) policy allows for MTCs, and classic linters do not
@@ -162,7 +170,7 @@ The library copies fields byte for byte, so it never re-encodes them.
   unless `preservePQCKeys` is true (`-preserve-pqc` on the command line), for
   linters that can check ML-DSA keys.
 * **Subject key identifier in a `TBSCertificate` converted from an MTC.** When
-  `ToLintableCertificate` replaces an ML-DSA key, it finds the method that
+  `MTCToLintableTBSCertificate` replaces an ML-DSA key, it finds the method that
   computes the `subjectKeyIdentifier` extension's key identifier from the
   ML-DSA key. It then replaces the key identifier with the result of the same
   method on the dummy key, so linters such as pkilint report the method that
@@ -177,8 +185,8 @@ The library copies fields byte for byte, so it never re-encodes them.
   16-octet integer taken from the SHA-256 hash of the log entry. As a result,
   the output is deterministic and distinct entries get distinct serial
   numbers. For an MTC, the log entry is the one that the certificate
-  certifies, so `ToLintableCertificate` gives the same serial number as
-  `ToLintableTBSCertificate` on that entry.
+  certifies, so `MTCToLintableTBSCertificate` gives the same serial number as
+  `TBSCertificateLogEntryToLintableTBSCertificate` on that entry.
 * **Signature algorithm in a `TBSCertificate`.** The library uses
   `ecdsa-with-SHA384` with the parameters omitted.
 
@@ -186,10 +194,10 @@ The library copies fields byte for byte, so it never re-encodes them.
 
 * The conversions lose information. A `TBSCertificate` converted from a log
   entry has a dummy signature algorithm and issuer, so
-  `ToLoggableTBSCertificateLogEntry` rejects it. If they are set back to
-  `id-alg-mtcProof` and the CA ID name, converting it back keeps every field
-  except `subjectPublicKeyAlgorithm` and `subjectPublicKeyInfoHash`, which then
-  describe the dummy key.
+  `TBSCertificateToLoggableTBSCertificateLogEntry` rejects it. If they are set
+  back to `id-alg-mtcProof` and the CA ID name, converting it back keeps every
+  field except `subjectPublicKeyAlgorithm` and `subjectPublicKeyInfoHash`,
+  which then describe the dummy key.
 * The issuer of a `TBSCertificateLogEntry`, and of every certificate issued
   from it, is the Merkle Tree CA's *CA ID* name. This name has one RDN with one
   `id-rdna-trustAnchorID` (1.3.6.1.5.5.7.25.3) attribute, whose value is a

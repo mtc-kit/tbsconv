@@ -206,9 +206,10 @@ func loggableTBSCertificate(t testing.TB, tbs []byte, trustAnchorID string) []by
 	return sequence(fields...)
 }
 
-// loggableEntry is ToLoggableTBSCertificateLogEntry for testTrustAnchorID.
+// loggableEntry is TBSCertificateToLoggableTBSCertificateLogEntry for
+// testTrustAnchorID.
 func loggableEntry(tbs []byte) ([]byte, error) {
-	return ToLoggableTBSCertificateLogEntry(tbs, testTrustAnchorID, crypto.SHA256)
+	return TBSCertificateToLoggableTBSCertificateLogEntry(tbs, testTrustAnchorID, crypto.SHA256)
 }
 
 // testLogEntry returns the log entry of the TBSCertificate of a new test
@@ -222,10 +223,10 @@ func testLogEntry(t testing.TB) []byte {
 	return entry
 }
 
-func TestToLoggableTBSCertificateLogEntry(t *testing.T) {
+func TestTBSCertificateToLoggableTBSCertificateLogEntry(t *testing.T) {
 	cert := newTestCertificate(t)
 	tbs := loggableTBSCertificate(t, cert.RawTBSCertificate, testTrustAnchorID)
-	entry, err := ToLoggableTBSCertificateLogEntry(tbs, testTrustAnchorID, crypto.SHA256)
+	entry, err := TBSCertificateToLoggableTBSCertificateLogEntry(tbs, testTrustAnchorID, crypto.SHA256)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -252,7 +253,7 @@ func TestToLoggableTBSCertificateLogEntry(t *testing.T) {
 	}
 }
 
-func TestToLoggableTBSCertificateLogEntryErrors(t *testing.T) {
+func TestTBSCertificateToLoggableTBSCertificateLogEntryErrors(t *testing.T) {
 	cert := newTestCertificate(t)
 	tbs := loggableTBSCertificate(t, cert.RawTBSCertificate, testTrustAnchorID)
 	fields := elements(t, tbs)
@@ -273,24 +274,24 @@ func TestToLoggableTBSCertificateLogEntryErrors(t *testing.T) {
 		{"malformed TBSCertificate", tbs[:len(tbs)-1], testTrustAnchorID, crypto.SHA256, errMalformedTBSCertificate},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if entry, err := ToLoggableTBSCertificateLogEntry(tc.tbs, tc.trustAnchorID, tc.hash); !errors.Is(err, tc.wantErr) {
-				t.Errorf("ToLoggableTBSCertificateLogEntry = %x, %v; want error %v", entry, err, tc.wantErr)
+			if entry, err := TBSCertificateToLoggableTBSCertificateLogEntry(tc.tbs, tc.trustAnchorID, tc.hash); !errors.Is(err, tc.wantErr) {
+				t.Errorf("TBSCertificateToLoggableTBSCertificateLogEntry = %x, %v; want error %v", entry, err, tc.wantErr)
 			}
 		})
 	}
 
-	if _, err := ToLoggableTBSCertificateLogEntry(tbs, "32473.01", crypto.SHA256); err == nil || !strings.Contains(err.Error(), "invalid trust anchor ID") {
-		t.Errorf("ToLoggableTBSCertificateLogEntry with an invalid trust anchor ID: error = %v, want an invalid trust anchor ID error", err)
+	if _, err := TBSCertificateToLoggableTBSCertificateLogEntry(tbs, "32473.01", crypto.SHA256); err == nil || !strings.Contains(err.Error(), "invalid trust anchor ID") {
+		t.Errorf("TBSCertificateToLoggableTBSCertificateLogEntry with an invalid trust anchor ID: error = %v, want an invalid trust anchor ID error", err)
 	}
 }
 
-func TestToLintableTBSCertificate(t *testing.T) {
+func TestTBSCertificateLogEntryToLintableTBSCertificate(t *testing.T) {
 	orig := newTestCertificate(t)
 	entry, err := loggableEntry(loggableTBSCertificate(t, orig.RawTBSCertificate, testTrustAnchorID))
 	if err != nil {
 		t.Fatal(err)
 	}
-	tbs, err := ToLintableTBSCertificate(entry)
+	tbs, err := TBSCertificateLogEntryToLintableTBSCertificate(entry)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -348,7 +349,7 @@ func TestDummySubjectPublicKeyInfo(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			tbs, err := ToLintableTBSCertificate(splice(entry, 4, test.algorithm))
+			tbs, err := TBSCertificateLogEntryToLintableTBSCertificate(splice(entry, 4, test.algorithm))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -376,7 +377,7 @@ func TestDummySubjectPublicKeyInfo(t *testing.T) {
 
 func TestRoundTrip(t *testing.T) {
 	entry := testLogEntry(t)
-	tbs, err := ToLintableTBSCertificate(entry)
+	tbs, err := TBSCertificateLogEntryToLintableTBSCertificate(entry)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -386,7 +387,7 @@ func TestRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tbs2, err := ToLintableTBSCertificate(entry2)
+	tbs2, err := TBSCertificateLogEntryToLintableTBSCertificate(entry2)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -423,7 +424,7 @@ func TestOptionalFields(t *testing.T) {
 	})
 	entry := b.BytesOrPanic()
 
-	tbs, err := ToLintableTBSCertificate(entry)
+	tbs, err := TBSCertificateLogEntryToLintableTBSCertificate(entry)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -445,15 +446,15 @@ func TestDeterministic(t *testing.T) {
 	entry1, _ := loggableEntry(tbs)
 	entry2, _ := loggableEntry(tbs)
 	if !bytes.Equal(entry1, entry2) {
-		t.Error("ToLoggableTBSCertificateLogEntry is not deterministic")
+		t.Error("TBSCertificateToLoggableTBSCertificateLogEntry is not deterministic")
 	}
-	tbs1, _ := ToLintableTBSCertificate(entry1)
-	tbs2, _ := ToLintableTBSCertificate(entry1)
+	tbs1, _ := TBSCertificateLogEntryToLintableTBSCertificate(entry1)
+	tbs2, _ := TBSCertificateLogEntryToLintableTBSCertificate(entry1)
 	if !bytes.Equal(tbs1, tbs2) {
-		t.Error("ToLintableTBSCertificate is not deterministic")
+		t.Error("TBSCertificateLogEntryToLintableTBSCertificate is not deterministic")
 	}
 
-	tbs3, _ := ToLintableTBSCertificate(testLogEntry(t))
+	tbs3, _ := TBSCertificateLogEntryToLintableTBSCertificate(testLogEntry(t))
 	if parseTBSCertificate(t, tbs1).SerialNumber.Cmp(parseTBSCertificate(t, tbs3).SerialNumber) == 0 {
 		t.Error("distinct log entries got the same serial number")
 	}
@@ -474,7 +475,7 @@ func TestMalformed(t *testing.T) {
 		"log entry":      entry,
 	} {
 		if _, err := loggableEntry(input); err == nil {
-			t.Errorf("ToLoggableTBSCertificateLogEntry(%s) succeeded, want error", name)
+			t.Errorf("TBSCertificateToLoggableTBSCertificateLogEntry(%s) succeeded, want error", name)
 		}
 	}
 	for name, input := range map[string][]byte{
@@ -484,8 +485,8 @@ func TestMalformed(t *testing.T) {
 		"not a SEQUENCE": append([]byte{0x31}, entry[1:]...),
 		"TBSCertificate": tbs,
 	} {
-		if _, err := ToLintableTBSCertificate(input); err == nil {
-			t.Errorf("ToLintableTBSCertificate(%s) succeeded, want error", name)
+		if _, err := TBSCertificateLogEntryToLintableTBSCertificate(input); err == nil {
+			t.Errorf("TBSCertificateLogEntryToLintableTBSCertificate(%s) succeeded, want error", name)
 		}
 	}
 }
@@ -561,7 +562,7 @@ func TestVersion(t *testing.T) {
 		convert func([]byte) ([]byte, error)
 	}{
 		{"TBSCertificate", tbs[:7], loggableEntry},
-		{"TBSCertificateLogEntry", entry[:6], ToLintableTBSCertificate},
+		{"TBSCertificateLogEntry", entry[:6], TBSCertificateLogEntryToLintableTBSCertificate},
 	}
 	cases := []struct {
 		name    string
@@ -633,7 +634,7 @@ func TestMalformedFields(t *testing.T) {
 		"truncated issuerUniqueID":                splice(tbs, 7, []byte{0x81, 0x05, 0x00}),
 	} {
 		if _, err := loggableEntry(input); err == nil {
-			t.Errorf("ToLoggableTBSCertificateLogEntry(%s) succeeded, want error", name)
+			t.Errorf("TBSCertificateToLoggableTBSCertificateLogEntry(%s) succeeded, want error", name)
 		}
 	}
 
@@ -650,8 +651,8 @@ func TestMalformedFields(t *testing.T) {
 		"truncated issuerUniqueID":             splice(entry, 6, []byte{0x81, 0x05, 0x00}),
 		"subjectPublicKeyInfo instead of hash": splice(entry, 5, tbs[6]),
 	} {
-		if _, err := ToLintableTBSCertificate(input); err == nil {
-			t.Errorf("ToLintableTBSCertificate(%s) succeeded, want error", name)
+		if _, err := TBSCertificateLogEntryToLintableTBSCertificate(input); err == nil {
+			t.Errorf("TBSCertificateLogEntryToLintableTBSCertificate(%s) succeeded, want error", name)
 		}
 	}
 }
@@ -686,20 +687,20 @@ func TestParseErrorFields(t *testing.T) {
 		{"tbs out of order", splice(tbs, 7, testSubjectUniqueID, testIssuerUniqueID), loggableEntry, errMalformedTBSCertificate, "unexpected or out-of-order issuerUniqueID"},
 		{"tbs primitive extensions", splice(tbs, 7, append([]byte{0x83}, tbs[7][1:]...)), loggableEntry, errMalformedTBSCertificate, "malformed extensions tag"},
 		{"tbs unknown trailer", splice(tbs, 7, testNull), loggableEntry, errMalformedTBSCertificate, "unexpected trailing field"},
-		{"entry outer", nil, ToLintableTBSCertificate, errMalformedLogEntry, "outer SEQUENCE"},
-		{"entry trailing", append(sequence(entry...), 0), ToLintableTBSCertificate, errMalformedLogEntry, "trailing data"},
-		{"entry version", splice(entry, 0, []byte{0xa0, 0x00}), ToLintableTBSCertificate, errMalformedLogEntry, "version"},
-		{"entry issuer", splice(entry, 1, testNull), ToLintableTBSCertificate, errMalformedLogEntry, "issuer"},
-		{"entry validity", splice(entry, 2, testNull), ToLintableTBSCertificate, errMalformedLogEntry, "validity"},
-		{"entry subject", splice(entry, 3, testNull), ToLintableTBSCertificate, errMalformedLogEntry, "subject"},
-		{"entry algorithm", splice(entry, 4, testNull), ToLintableTBSCertificate, errMalformedLogEntry, "subjectPublicKeyAlgorithm"},
-		{"entry hash", splice(entry, 5, testNull), ToLintableTBSCertificate, errMalformedLogEntry, "subjectPublicKeyInfoHash"},
-		{"entry truncated ID", splice(entry, 6, []byte{0x82, 0x05, 0x00}), ToLintableTBSCertificate, errMalformedLogEntry, "subjectUniqueID"},
-		{"entry forbidden ID", splice(withoutEntryVersion, 5, testIssuerUniqueID), ToLintableTBSCertificate, errMalformedLogEntry, "issuerUniqueID not allowed in v1"},
-		{"entry forbidden extensions", splice(entry, 0, []byte{0xa0, 0x03, 0x02, 0x01, 0x01}), ToLintableTBSCertificate, errMalformedLogEntry, "extensions not allowed in v2"},
-		{"entry duplicate extensions", splice(entry, 6, entry[6], entry[6]), ToLintableTBSCertificate, errMalformedLogEntry, "unexpected or out-of-order extensions"},
-		{"entry constructed ID", splice(entry, 6, []byte{0xa1, 0x02, 0x00, 0x01}), ToLintableTBSCertificate, errMalformedLogEntry, "malformed issuerUniqueID tag"},
-		{"entry unknown trailer", splice(entry, 6, testNull), ToLintableTBSCertificate, errMalformedLogEntry, "unexpected trailing field"},
+		{"entry outer", nil, TBSCertificateLogEntryToLintableTBSCertificate, errMalformedLogEntry, "outer SEQUENCE"},
+		{"entry trailing", append(sequence(entry...), 0), TBSCertificateLogEntryToLintableTBSCertificate, errMalformedLogEntry, "trailing data"},
+		{"entry version", splice(entry, 0, []byte{0xa0, 0x00}), TBSCertificateLogEntryToLintableTBSCertificate, errMalformedLogEntry, "version"},
+		{"entry issuer", splice(entry, 1, testNull), TBSCertificateLogEntryToLintableTBSCertificate, errMalformedLogEntry, "issuer"},
+		{"entry validity", splice(entry, 2, testNull), TBSCertificateLogEntryToLintableTBSCertificate, errMalformedLogEntry, "validity"},
+		{"entry subject", splice(entry, 3, testNull), TBSCertificateLogEntryToLintableTBSCertificate, errMalformedLogEntry, "subject"},
+		{"entry algorithm", splice(entry, 4, testNull), TBSCertificateLogEntryToLintableTBSCertificate, errMalformedLogEntry, "subjectPublicKeyAlgorithm"},
+		{"entry hash", splice(entry, 5, testNull), TBSCertificateLogEntryToLintableTBSCertificate, errMalformedLogEntry, "subjectPublicKeyInfoHash"},
+		{"entry truncated ID", splice(entry, 6, []byte{0x82, 0x05, 0x00}), TBSCertificateLogEntryToLintableTBSCertificate, errMalformedLogEntry, "subjectUniqueID"},
+		{"entry forbidden ID", splice(withoutEntryVersion, 5, testIssuerUniqueID), TBSCertificateLogEntryToLintableTBSCertificate, errMalformedLogEntry, "issuerUniqueID not allowed in v1"},
+		{"entry forbidden extensions", splice(entry, 0, []byte{0xa0, 0x03, 0x02, 0x01, 0x01}), TBSCertificateLogEntryToLintableTBSCertificate, errMalformedLogEntry, "extensions not allowed in v2"},
+		{"entry duplicate extensions", splice(entry, 6, entry[6], entry[6]), TBSCertificateLogEntryToLintableTBSCertificate, errMalformedLogEntry, "unexpected or out-of-order extensions"},
+		{"entry constructed ID", splice(entry, 6, []byte{0xa1, 0x02, 0x00, 0x01}), TBSCertificateLogEntryToLintableTBSCertificate, errMalformedLogEntry, "malformed issuerUniqueID tag"},
+		{"entry unknown trailer", splice(entry, 6, testNull), TBSCertificateLogEntryToLintableTBSCertificate, errMalformedLogEntry, "unexpected trailing field"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -725,15 +726,15 @@ func TestUniqueIDs(t *testing.T) {
 		want := bytes.Join(trailer, nil)
 		entry, err := loggableEntry(splice(tbs, 7, trailer...))
 		if err != nil {
-			t.Errorf("ToLoggableTBSCertificateLogEntry with trailer %x: %v", want, err)
+			t.Errorf("TBSCertificateToLoggableTBSCertificateLogEntry with trailer %x: %v", want, err)
 			continue
 		}
 		if got := bytes.Join(elements(t, entry)[6:], nil); !bytes.Equal(got, want) {
 			t.Errorf("log entry trailer = %x, want %x", got, want)
 		}
-		tbs2, err := ToLintableTBSCertificate(entry)
+		tbs2, err := TBSCertificateLogEntryToLintableTBSCertificate(entry)
 		if err != nil {
-			t.Errorf("ToLintableTBSCertificate with trailer %x: %v", want, err)
+			t.Errorf("TBSCertificateLogEntryToLintableTBSCertificate with trailer %x: %v", want, err)
 			continue
 		}
 		if got := bytes.Join(elements(t, tbs2)[7:], nil); !bytes.Equal(got, want) {
@@ -750,7 +751,7 @@ func TestVersionOptionalFields(t *testing.T) {
 		convert func([]byte) ([]byte, error)
 	}{
 		{"TBSCertificate", tbs, loggableEntry},
-		{"TBSCertificateLogEntry", entry, ToLintableTBSCertificate},
+		{"TBSCertificateLogEntry", entry, TBSCertificateLogEntryToLintableTBSCertificate},
 	}
 	versions := []struct {
 		name    string
@@ -832,7 +833,7 @@ func FuzzCAIDName(f *testing.F) {
 	})
 }
 
-func FuzzToLoggableTBSCertificateLogEntry(f *testing.F) {
+func FuzzTBSCertificateToLoggableTBSCertificateLogEntry(f *testing.F) {
 	// Seed with a valid input, so that the fuzzer gets past the signature
 	// algorithm and issuer checks.
 	f.Add(loggableTBSCertificate(f, newTestCertificate(f).RawTBSCertificate, testTrustAnchorID))
@@ -844,16 +845,16 @@ func FuzzToLoggableTBSCertificateLogEntry(f *testing.F) {
 		if got := parseLogEntry(t, entry).issuer; !bytes.Equal(got, testCAIDName(t)) {
 			t.Errorf("issuer = %x, want the CA ID name", got)
 		}
-		if _, err := ToLintableTBSCertificate(entry); err != nil {
+		if _, err := TBSCertificateLogEntryToLintableTBSCertificate(entry); err != nil {
 			t.Errorf("cannot convert log entry %x back: %v", entry, err)
 		}
 	})
 }
 
-func FuzzToLintableTBSCertificate(f *testing.F) {
+func FuzzTBSCertificateLogEntryToLintableTBSCertificate(f *testing.F) {
 	f.Add(testLogEntry(f))
 	f.Fuzz(func(t *testing.T, entry []byte) {
-		tbs, err := ToLintableTBSCertificate(entry)
+		tbs, err := TBSCertificateLogEntryToLintableTBSCertificate(entry)
 		if err != nil {
 			return
 		}
@@ -886,7 +887,7 @@ func newTestMTC(t *testing.T, tbs [][]byte, spki []byte) []byte {
 	return sequence(mtcTBS, mtcProofAlgorithm, []byte{0x03, 0x03, 0x00, 0x01, 0x02})
 }
 
-func TestToLintableCertificate(t *testing.T) {
+func TestMTCToLintableTBSCertificate(t *testing.T) {
 	tbs, _ := testElements(t)
 	algorithm := func(oid asn1.ObjectIdentifier, params ...[]byte) []byte {
 		var b cryptobyte.Builder
@@ -922,7 +923,7 @@ func TestToLintableCertificate(t *testing.T) {
 		for _, preservePQC := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/preservePQCKeys=%t", test.name, preservePQC), func(t *testing.T) {
 				mtc := newTestMTC(t, tbs, test.spki)
-				got, err := ToLintableCertificate(mtc, preservePQC)
+				got, err := MTCToLintableTBSCertificate(mtc, preservePQC)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -933,7 +934,7 @@ func TestToLintableCertificate(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				want, err := ToLintableTBSCertificate(entry)
+				want, err := TBSCertificateLogEntryToLintableTBSCertificate(entry)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -946,17 +947,17 @@ func TestToLintableCertificate(t *testing.T) {
 					t.Errorf("subjectPublicKeyInfo = %x, want %x", gotElems[6], wantSPKI)
 				}
 				if !bytes.Equal(splice(gotElems, 6, nil), splice(wantElems, 6, nil)) {
-					t.Errorf("ToLintableCertificate = %x, want %x with subjectPublicKeyInfo %x", got, want, wantSPKI)
+					t.Errorf("MTCToLintableTBSCertificate = %x, want %x with subjectPublicKeyInfo %x", got, want, wantSPKI)
 				}
 			})
 		}
 	}
 }
 
-func TestToLintableCertificateParses(t *testing.T) {
+func TestMTCToLintableTBSCertificateParses(t *testing.T) {
 	cert := newTestCertificate(t)
 	tbs, _ := testElements(t)
-	got, err := ToLintableCertificate(newTestMTC(t, tbs, cert.RawSubjectPublicKeyInfo), false)
+	got, err := MTCToLintableTBSCertificate(newTestMTC(t, tbs, cert.RawSubjectPublicKeyInfo), false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -969,7 +970,7 @@ func TestToLintableCertificateParses(t *testing.T) {
 	}
 }
 
-func TestToLintableCertificateMalformed(t *testing.T) {
+func TestMTCToLintableTBSCertificateMalformed(t *testing.T) {
 	tbs, _ := testElements(t)
 	mtc := newTestMTC(t, tbs, tbs[6])
 	cert := elements(t, mtc)
@@ -987,13 +988,13 @@ func TestToLintableCertificateMalformed(t *testing.T) {
 		"malformed TBSCertificate":   sequence(splice(mtcTBS, 6), cert[1], cert[2]),
 		"classic certificate":        newTestCertificate(t).Raw,
 	} {
-		if _, err := ToLintableCertificate(input, false); err == nil {
-			t.Errorf("ToLintableCertificate(%s) succeeded, want error", name)
+		if _, err := MTCToLintableTBSCertificate(input, false); err == nil {
+			t.Errorf("MTCToLintableTBSCertificate(%s) succeeded, want error", name)
 		}
 	}
 }
 
-func TestToLintableCertificateSubjectKeyIdentifier(t *testing.T) {
+func TestMTCToLintableTBSCertificateSubjectKeyIdentifier(t *testing.T) {
 	tbs, _ := testElements(t)
 	mldsaKey := make([]byte, 1312)
 	if _, err := rand.Read(mldsaKey); err != nil {
@@ -1071,7 +1072,7 @@ func TestToLintableCertificateSubjectKeyIdentifier(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			mtcTBS := append(append([][]byte{}, tbs[:7]...), withSKI(test.keyIdentifier, test.critical))
-			got, err := ToLintableCertificate(newTestMTC(t, mtcTBS, test.spki), test.preservePQC)
+			got, err := MTCToLintableTBSCertificate(newTestMTC(t, mtcTBS, test.spki), test.preservePQC)
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -8,7 +8,7 @@ import (
 	"github.com/mtc-kit/tbsconv"
 )
 
-func ExampleToLoggableTBSCertificateLogEntry() {
+func ExampleTBSCertificateToLoggableTBSCertificateLogEntry() {
 	// A TBSCertificate built by the CA's issuance software, whose signature
 	// algorithm is id-alg-mtcProof and whose issuer is the CA ID name of the
 	// Merkle Tree CA with trust anchor ID 32473.1.
@@ -16,7 +16,7 @@ func ExampleToLoggableTBSCertificateLogEntry() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	entry, err := tbsconv.ToLoggableTBSCertificateLogEntry(tbs, "32473.1", crypto.SHA256)
+	entry, err := tbsconv.TBSCertificateToLoggableTBSCertificateLogEntry(tbs, "32473.1", crypto.SHA256)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -24,12 +24,12 @@ func ExampleToLoggableTBSCertificateLogEntry() {
 	_ = entry
 }
 
-func ExampleToLintableTBSCertificate() {
+func ExampleTBSCertificateLogEntryToLintableTBSCertificate() {
 	entry, err := os.ReadFile("tbs_cert_entry.der")
 	if err != nil {
 		log.Fatal(err)
 	}
-	tbs, err := tbsconv.ToLintableTBSCertificate(entry)
+	tbs, err := tbsconv.TBSCertificateLogEntryToLintableTBSCertificate(entry)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -38,13 +38,13 @@ func ExampleToLintableTBSCertificate() {
 	_ = tbs
 }
 
-func ExampleToLintableCertificate() {
+func ExampleMTCToLintableTBSCertificate() {
 	// A standalone or landmark-relative Merkle Tree Certificate.
 	mtc, err := os.ReadFile("mtc.der")
 	if err != nil {
 		log.Fatal(err)
 	}
-	tbs, err := tbsconv.ToLintableCertificate(mtc, false)
+	tbs, err := tbsconv.MTCToLintableTBSCertificate(mtc, false)
 	if err != nil {
 		log.Fatal(err)
 	}

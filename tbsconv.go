@@ -53,19 +53,19 @@
 // The conversions are therefore lossy. A TBSCertificate produced by this
 // package is suitable for inspection and linting only, and must never be
 // signed by a real CA. A Merkle Tree CA must build the log entries that it
-// logs with [ToLoggableTBSCertificateLogEntry], which replaces nothing: it
-// requires the TBSCertificate's signature algorithm to be id-alg-mtcProof and
-// its issuer to be the CA's CA ID name already.
+// logs with [TBSCertificateToLoggableTBSCertificateLogEntry], which replaces
+// nothing: it requires the TBSCertificate's signature algorithm to be
+// id-alg-mtcProof and its issuer to be the CA's CA ID name already.
 //
-// [ToLintableCertificate] converts a Merkle Tree Certificate, standalone or
-// landmark-relative, to a TBSCertificate for linting. It gives the same
-// result as converting the certificate's log entry with
-// [ToLintableTBSCertificate]: the serial number, signature algorithm and
-// issuer are replaced by the dummy values above. The difference is that it
-// keeps the certificate's real subject public key unless it is an ML-DSA key,
-// which classic certificate linters do not support. When it replaces an
-// ML-DSA key, it also recomputes the subjectKeyIdentifier from the dummy key
-// by the same method.
+// [MTCToLintableTBSCertificate] converts a Merkle Tree Certificate,
+// standalone or landmark-relative, to a TBSCertificate for linting. It gives
+// the same result as converting the certificate's log entry with
+// [TBSCertificateLogEntryToLintableTBSCertificate]: the serial number,
+// signature algorithm and issuer are replaced by the dummy values above. The
+// difference is that it keeps the certificate's real subject public key
+// unless it is an ML-DSA key, which classic certificate linters do not
+// support. When it replaces an ML-DSA key, it also recomputes the
+// subjectKeyIdentifier from the dummy key by the same method.
 //
 // All functions take and return DER encodings. A TBSCertificate can be
 // obtained from a parsed certificate with [crypto/x509.Certificate.RawTBSCertificate].
@@ -107,10 +107,10 @@ var (
 	errUnsupportedHash         = errors.New("tbsconv: unsupported hash function")
 )
 
-// ToLoggableTBSCertificateLogEntry converts a DER-encoded TBSCertificate to
-// the DER-encoded TBSCertificateLogEntry that the Merkle Tree CA with the given
-// trust anchor ID, in dotted decimal form such as "32473.1", appends to its
-// issuance log.
+// TBSCertificateToLoggableTBSCertificateLogEntry converts a DER-encoded
+// TBSCertificate to the DER-encoded TBSCertificateLogEntry that the Merkle
+// Tree CA with the given trust anchor ID, in dotted decimal form such as
+// "32473.1", appends to its issuance log.
 //
 // Nothing is replaced. The TBSCertificate's issuer must already be the CA's CA
 // ID name, because the draft requires the issuer of the log entry, and of
@@ -125,7 +125,7 @@ var (
 //
 // hash is the hash function of the CA's issuance logs, which hashes the
 // subject public key info. Only [crypto.SHA256] is supported.
-func ToLoggableTBSCertificateLogEntry(tbsCertificate []byte, trustAnchorID string, hash crypto.Hash) ([]byte, error) {
+func TBSCertificateToLoggableTBSCertificateLogEntry(tbsCertificate []byte, trustAnchorID string, hash crypto.Hash) ([]byte, error) {
 	if hash != crypto.SHA256 {
 		return nil, fmt.Errorf("%w: %v", errUnsupportedHash, hash)
 	}
@@ -213,19 +213,19 @@ func buildLogEntry(f *tbsCertificateFields, issuer []byte) ([]byte, error) {
 	return b.Bytes()
 }
 
-// ToLintableTBSCertificate converts a DER-encoded TBSCertificateLogEntry to a
-// DER-encoded TBSCertificate for inspection and linting, which must never be
-// signed.
+// TBSCertificateLogEntryToLintableTBSCertificate converts a DER-encoded
+// TBSCertificateLogEntry to a DER-encoded TBSCertificate for inspection and
+// linting, which must never be signed.
 //
 // The serial number, signature algorithm, issuer and subject public key info
 // are dummy values, as described in the package documentation. All other
 // fields are copied unmodified.
-func ToLintableTBSCertificate(logEntry []byte) ([]byte, error) {
+func TBSCertificateLogEntryToLintableTBSCertificate(logEntry []byte) ([]byte, error) {
 	return toTBSCertificate(logEntry, nil, nil)
 }
 
-// ToLintableCertificate converts a DER-encoded Merkle Tree Certificate, either
-// standalone or landmark-relative, to a DER-encoded TBSCertificate for
+// MTCToLintableTBSCertificate converts a DER-encoded Merkle Tree Certificate,
+// either standalone or landmark-relative, to a DER-encoded TBSCertificate for
 // inspection and linting, which must never be signed.
 //
 // The certificate's signature algorithm must be id-alg-mtcProof. Its
@@ -234,8 +234,8 @@ func ToLintableTBSCertificate(logEntry []byte) ([]byte, error) {
 // The result keeps the certificate's version, validity, subject,
 // issuerUniqueID, subjectUniqueID and extensions unmodified, and replaces the
 // fields that classic certificate linters would reject with the same values
-// as [ToLintableTBSCertificate] gives for the TBSCertificateLogEntry that the
-// certificate certifies:
+// as [TBSCertificateLogEntryToLintableTBSCertificate] gives for the
+// TBSCertificateLogEntry that the certificate certifies:
 //
 //   - serialNumber, which holds the log number and index, becomes a positive
 //     16-octet value derived from a SHA-256 hash of that log entry.
@@ -248,8 +248,9 @@ func ToLintableTBSCertificate(logEntry []byte) ([]byte, error) {
 // If preservePQCKeys is false, an ML-DSA-44, ML-DSA-65 or ML-DSA-87 key, the
 // algorithms that the draft Chrome Quantum-resistant Root Program (CQRP)
 // policy allows for MTCs and that classic linters do not support, is replaced
-// by the dummy P-384 key, as in [ToLintableTBSCertificate]. If preservePQCKeys
-// is true, such a key is kept too, for linters that can check it.
+// by the dummy P-384 key, as in
+// [TBSCertificateLogEntryToLintableTBSCertificate]. If preservePQCKeys is
+// true, such a key is kept too, for linters that can check it.
 //
 // If an ML-DSA key is replaced and the certificate has a subjectKeyIdentifier
 // extension, the key identifier is recomputed from the dummy key with the
@@ -258,7 +259,7 @@ func ToLintableTBSCertificate(logEntry []byte) ([]byte, error) {
 // methods are methods 1 and 2 of RFC 5280, Section 4.2.1.2, and methods 1 to 4
 // of RFC 7093, Section 2, with SHA-1, SHA-256, SHA-384 or SHA-512 for method 4.
 // A key identifier computed by any other method is kept unchanged.
-func ToLintableCertificate(mtc []byte, preservePQCKeys bool) ([]byte, error) {
+func MTCToLintableTBSCertificate(mtc []byte, preservePQCKeys bool) ([]byte, error) {
 	input := cryptobyte.String(mtc)
 	var body, tbs, signatureAlgorithm cryptobyte.String
 	switch {
