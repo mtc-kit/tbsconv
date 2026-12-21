@@ -67,6 +67,12 @@
 // support. When it replaces an ML-DSA key, it also recomputes the
 // subjectKeyIdentifier from the dummy key by the same method.
 //
+// [TBSCertificateToDummyKeyTBSCertificate] replaces only the subject public
+// key of a TBSCertificate with the dummy key that
+// [TBSCertificateLogEntryToLintableTBSCertificate] would use, recomputing the
+// subjectKeyIdentifier in the same way. It lets linters check the other fields
+// of a certificate whose key they cannot parse.
+//
 // All functions take and return DER encodings. A TBSCertificate can be
 // obtained from a parsed certificate with [crypto/x509.Certificate.RawTBSCertificate].
 // Note that an MTCLogEntry carries the contents octets of a
@@ -150,12 +156,12 @@ func TBSCertificateToLoggableTBSCertificateLogEntry(tbsCertificate []byte, trust
 // TBSCertificate that the conversions use. trailer holds the issuerUniqueID,
 // subjectUniqueID and extensions fields.
 type tbsCertificateFields struct {
-	version, signature, issuer, validity, subject, spki, spkiAlgorithm, trailer []byte
+	version, serialNumber, signature, issuer, validity, subject, spki, spkiAlgorithm, trailer []byte
 }
 
 func splitTBSCertificate(tbsCertificate []byte) (*tbsCertificateFields, error) {
 	input := cryptobyte.String(tbsCertificate)
-	var body, version, signature, issuer, validity, subject, spki cryptobyte.String
+	var body, version, serialNumber, signature, issuer, validity, subject, spki cryptobyte.String
 	var versionNumber int
 	switch {
 	case !input.ReadASN1(&body, cbasn1.SEQUENCE):
@@ -164,7 +170,7 @@ func splitTBSCertificate(tbsCertificate []byte) (*tbsCertificateFields, error) {
 		return nil, fmt.Errorf("%w: trailing data", errMalformedTBSCertificate)
 	case !readVersion(&body, &version, &versionNumber):
 		return nil, fmt.Errorf("%w: version", errMalformedTBSCertificate)
-	case !body.SkipASN1(cbasn1.INTEGER):
+	case !body.ReadASN1Element(&serialNumber, cbasn1.INTEGER):
 		return nil, fmt.Errorf("%w: serialNumber", errMalformedTBSCertificate)
 	case !body.ReadASN1Element(&signature, cbasn1.SEQUENCE):
 		return nil, fmt.Errorf("%w: signature", errMalformedTBSCertificate)
@@ -195,7 +201,36 @@ func splitTBSCertificate(tbsCertificate []byte) (*tbsCertificateFields, error) {
 		return nil, fmt.Errorf("%w: subjectPublicKeyInfo trailing data", errMalformedTBSCertificate)
 	}
 
-	return &tbsCertificateFields{version, signature, issuer, validity, subject, spki, spkiAlgorithm, trailer}, nil
+	return &tbsCertificateFields{version, serialNumber, signature, issuer, validity, subject, spki, spkiAlgorithm, trailer}, nil
+}
+
+// TBSCertificateToDummyKeyTBSCertificate replaces the subject public key of a
+// DER-encoded TBSCertificate with a dummy key, for inspecting and linting a
+// certificate whose own key cannot be parsed or is not supported. The result
+// must never be signed.
+//
+// The dummy key is chosen from the subjectPublicKeyInfo's algorithm as in
+// [TBSCertificateLogEntryToLintableTBSCertificate]. If the certificate has a
+// subjectKeyIdentifier extension computed from the original key by a known
+// method, it is recomputed from the dummy key by the same method, as in
+// [MTCToLintableTBSCertificate]. The original key is not parsed: the
+// subjectPublicKeyInfo only needs to be a SEQUENCE of an AlgorithmIdentifier
+// and a BIT STRING. All other fields, including the serial number, signature
+// algorithm and issuer, are copied unmodified.
+func TBSCertificateToDummyKeyTBSCertificate(tbsCertificate []byte) ([]byte, error) {
+	f, err := splitTBSCertificate(tbsCertificate)
+	if err != nil {
+		return nil, err
+	}
+	spki := dummySubjectPublicKeyInfo(f.spkiAlgorithm)
+	trailer := replaceSubjectKeyIdentifier(f.trailer, f.spki, spki)
+	var b cryptobyte.Builder
+	b.AddASN1(cbasn1.SEQUENCE, func(b *cryptobyte.Builder) {
+		for _, field := range [][]byte{f.version, f.serialNumber, f.signature, f.issuer, f.validity, f.subject, spki, trailer} {
+			b.AddBytes(field)
+		}
+	})
+	return b.Bytes()
 }
 
 func buildLogEntry(f *tbsCertificateFields, issuer []byte) ([]byte, error) {
