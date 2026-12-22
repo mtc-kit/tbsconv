@@ -27,6 +27,13 @@ Convert between TBSCertificate and TBSCertificateLogEntry
   keeps the certificate's real subject public key, so linters can check the
   key too. ML-DSA keys are replaced by a dummy key unless `preservePQCKeys` is
   true.
+* **Lint certificates with unparseable keys (`TBSCertificate` →
+  `TBSCertificate`).** A linter that parses the whole certificate fails if the
+  subject public key is malformed, for example an ML-DSA key of the wrong
+  length. `TBSCertificateToDummyKeyTBSCertificate` replaces only the subject
+  public key with the dummy key described below, so that such linters can
+  still check every other field. A `subjectKeyIdentifier` computed from the
+  original key is recomputed from the dummy key by the same method.
 * **Issue MTCs from a classic CA (`TBSCertificate` → entry).** A CA's existing
   issuance software already builds `TBSCertificate`s from its certificate
   profiles. To issue the same certificate as an MTC, the CA builds the
@@ -115,6 +122,9 @@ tbs, err = tbsconv.MTCToLintableTBSCertificate(mtcDER, false)
 
 // The same, but keeping an ML-DSA subject public key
 tbs, err = tbsconv.MTCToLintableTBSCertificate(mtcDER, true)
+
+// TBSCertificate -> the same TBSCertificate with a dummy subject public key
+tbs, err = tbsconv.TBSCertificateToDummyKeyTBSCertificate(tbsDER)
 ```
 
 All functions take and return complete DER encodings. In an `MTCLogEntry`,

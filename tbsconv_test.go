@@ -1083,3 +1083,72 @@ func TestMTCToLintableTBSCertificateSubjectKeyIdentifier(t *testing.T) {
 		})
 	}
 }
+
+func TestTBSCertificateToDummyKeyTBSCertificate(t *testing.T) {
+	tbs, _ := testElements(t)
+	spki := func(oid asn1.ObjectIdentifier, key []byte) []byte {
+		var b cryptobyte.Builder
+		b.AddASN1(cbasn1.SEQUENCE, func(b *cryptobyte.Builder) {
+			b.AddASN1(cbasn1.SEQUENCE, func(b *cryptobyte.Builder) {
+				b.AddASN1ObjectIdentifier(oid)
+			})
+			b.AddASN1BitString(key)
+		})
+		return b.BytesOrPanic()
+	}
+	// The test certificate's extensions, with a subjectKeyIdentifier computed
+	// from key by RFC 5280 method 1.
+	s := cryptobyte.String(tbs[7])
+	var otherExtensions cryptobyte.String
+	if !s.ReadASN1(&otherExtensions, tagExtensions) {
+		t.Fatal("cannot parse test extensions")
+	}
+	extensionsWithSKI := func(spki []byte) []byte {
+		key, _ := subjectPublicKey(spki)
+		var b cryptobyte.Builder
+		b.AddASN1(tagExtensions, func(b *cryptobyte.Builder) {
+			b.AddASN1(cbasn1.SEQUENCE, func(b *cryptobyte.Builder) {
+				for _, ext := range elements(t, otherExtensions) {
+					b.AddBytes(ext)
+				}
+				b.AddASN1(cbasn1.SEQUENCE, func(b *cryptobyte.Builder) {
+					b.AddASN1ObjectIdentifier(oidSubjectKeyIdentifier)
+					b.AddASN1(cbasn1.OCTET_STRING, func(b *cryptobyte.Builder) {
+						b.AddASN1OctetString(keyIdentifierMethods[0](spki, key))
+					})
+				})
+			})
+		})
+		return b.BytesOrPanic()
+	}
+
+	tests := []struct {
+		name      string
+		spki      []byte
+		wantDummy []byte
+	}{
+		{"ML-DSA-44 key of the wrong length", spki(oidMLDSA44, make([]byte, 1311)), dummyECDSASubjectPublicKeyInfo},
+		{"malformed RSA key", spki(oidRSAEncryption, []byte{0x30, 0x00}), dummyRSASubjectPublicKeyInfo},
+		{"valid ECDSA key", tbs[6], dummyECDSASubjectPublicKeyInfo},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			in := sequence(tbs[0], tbs[1], tbs[2], tbs[3], tbs[4], tbs[5], test.spki, extensionsWithSKI(test.spki))
+			got, err := TBSCertificateToDummyKeyTBSCertificate(in)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := sequence(tbs[0], tbs[1], tbs[2], tbs[3], tbs[4], tbs[5], test.wantDummy, extensionsWithSKI(test.wantDummy))
+			if !bytes.Equal(got, want) {
+				t.Errorf("got %x, want %x", got, want)
+			}
+		})
+	}
+
+	// The subjectPublicKeyInfo must still be a SEQUENCE of an
+	// AlgorithmIdentifier and a BIT STRING.
+	noKey := sequence(elements(t, tbs[6])[0])
+	if _, err := TBSCertificateToDummyKeyTBSCertificate(sequence(tbs[0], tbs[1], tbs[2], tbs[3], tbs[4], tbs[5], noKey, tbs[7])); !errors.Is(err, errMalformedTBSCertificate) {
+		t.Errorf("got error %v, want %v", err, errMalformedTBSCertificate)
+	}
+}
