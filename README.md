@@ -165,7 +165,8 @@ The library copies fields byte for byte, so it never re-encodes them.
   of the key, so the library uses a dummy key that works with classic
   certificate linters. If the log entry's `subjectPublicKeyAlgorithm` is
   `rsaEncryption` or `id-RSASSA-PSS`, or if the `keyUsage` extension asserts
-  `keyEncipherment` (which only RSA keys support), the key is a 2048-bit
+  `keyEncipherment` or `dataEncipherment` (which only RSA keys support), the
+  key is a 2048-bit
   `rsaEncryption` key with exponent 65537. Otherwise, it is a P-384
   `id-ecPublicKey` key. Both keys were
   generated randomly for this library and their private keys were discarded,
@@ -179,7 +180,8 @@ The library copies fields byte for byte, so it never re-encodes them.
   algorithms, but these are the ones that the draft Chrome Quantum-resistant
   Root Program (CQRP) policy allows for MTCs, and classic linters do not
   support them. Such a key is replaced by the dummy key described above (the
-  P-384 key, unless `keyUsage` asserts `keyEncipherment`),
+  P-384 key, unless `keyUsage` asserts `keyEncipherment` or
+  `dataEncipherment`),
   unless `preservePQCKeys` is true (`-preserve-pqc` on the command line), for
   linters that can check ML-DSA keys.
 * **Subject key identifier in a `TBSCertificate` converted from an MTC.** When

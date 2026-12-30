@@ -41,8 +41,8 @@
 //     converting to a TBSCertificateLogEntry. As the log entry only has the
 //     hash, converting to a TBSCertificate yields a dummy public key: a
 //     2048-bit RSA key if the subjectPublicKeyAlgorithm is rsaEncryption or
-//     id-RSASSA-PSS, or if the keyUsage extension asserts keyEncipherment
-//     (which only RSA keys support), or a P-384 key otherwise. Both keys were generated
+//     id-RSASSA-PSS, or if the keyUsage extension asserts keyEncipherment or
+//     dataEncipherment (which only RSA keys support), or a P-384 key otherwise. Both keys were generated
 //     randomly and their private keys discarded, so they pass linters that
 //     check for weak or known keys.
 //   - issuer is copied when converting to a TBSCertificateLogEntry, and must
@@ -286,7 +286,7 @@ func TBSCertificateLogEntryToLintableTBSCertificate(logEntry []byte) ([]byte, er
 // policy allows for MTCs and that classic linters do not support, is replaced
 // by a dummy key chosen as in
 // [TBSCertificateLogEntryToLintableTBSCertificate] (the P-384 key, unless the
-// keyUsage extension asserts keyEncipherment). If preservePQCKeys is
+// keyUsage extension asserts keyEncipherment or dataEncipherment). If preservePQCKeys is
 // true, such a key is kept too, for linters that can check it.
 //
 // If an ML-DSA key is replaced and the certificate has a subjectKeyIdentifier

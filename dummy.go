@@ -22,9 +22,12 @@ var (
 	oidKeyUsage         = asn1.ObjectIdentifier{2, 5, 29, 15}
 )
 
-// keyUsageKeyEncipherment is the number of the keyEncipherment bit in the
-// KeyUsage BIT STRING (RFC 5280, Section 4.2.1.3).
-const keyUsageKeyEncipherment = 2
+// The numbers of the keyEncipherment and dataEncipherment bits in the KeyUsage
+// BIT STRING (RFC 5280, Section 4.2.1.3).
+const (
+	keyUsageKeyEncipherment  = 2
+	keyUsageDataEncipherment = 3
+)
 
 // mtcProofAlgorithm is the id-alg-mtcProof AlgorithmIdentifier, whose
 // parameters must be omitted.
@@ -117,24 +120,26 @@ func buildDummySignatureAlgorithm() []byte {
 // replaces a subject public key whose algorithm is the DER AlgorithmIdentifier
 // algorithm, in a TBSCertificate whose issuerUniqueID, subjectUniqueID and
 // extensions fields are trailer: the RSA key for rsaEncryption or
-// id-RSASSA-PSS, or if the keyUsage extension asserts keyEncipherment (which
-// only RSA keys support), and the ECDSA key for anything else.
+// id-RSASSA-PSS, or if the keyUsage extension asserts keyEncipherment or
+// dataEncipherment (which only RSA keys support), and the ECDSA key for
+// anything else.
 func dummySubjectPublicKeyInfo(algorithm, trailer []byte) []byte {
 	s := cryptobyte.String(algorithm)
 	var body cryptobyte.String
 	var oid asn1.ObjectIdentifier
 	if s.ReadASN1(&body, cbasn1.SEQUENCE) && body.ReadASN1ObjectIdentifier(&oid) &&
-		(oid.Equal(oidRSAEncryption) || oid.Equal(oidRSASSAPSS)) || assertsKeyEncipherment(trailer) {
+		(oid.Equal(oidRSAEncryption) || oid.Equal(oidRSASSAPSS)) || assertsEncipherment(trailer) {
 		return dummyRSASubjectPublicKeyInfo
 	}
 	return dummyECDSASubjectPublicKeyInfo
 }
 
-// assertsKeyEncipherment reports whether trailer, the issuerUniqueID,
+// assertsEncipherment reports whether trailer, the issuerUniqueID,
 // subjectUniqueID and extensions fields of a TBSCertificate or
 // TBSCertificateLogEntry, has a keyUsage extension that asserts
-// keyEncipherment. A malformed keyUsage extension asserts nothing.
-func assertsKeyEncipherment(trailer []byte) bool {
+// keyEncipherment or dataEncipherment. A malformed keyUsage extension asserts
+// nothing.
+func assertsEncipherment(trailer []byte) bool {
 	s := cryptobyte.String(trailer)
 	var extensions, extensionsBody cryptobyte.String
 	if !s.SkipOptionalASN1(tagIssuerUniqueID) || !s.SkipOptionalASN1(tagSubjectUniqueID) ||
@@ -155,7 +160,7 @@ func assertsKeyEncipherment(trailer []byte) bool {
 		return extension.SkipOptionalASN1(cbasn1.BOOLEAN) &&
 			extension.ReadASN1(&extnValue, cbasn1.OCTET_STRING) &&
 			extnValue.ReadASN1BitString(&keyUsage) && extnValue.Empty() &&
-			keyUsage.At(keyUsageKeyEncipherment) == 1
+			(keyUsage.At(keyUsageKeyEncipherment) == 1 || keyUsage.At(keyUsageDataEncipherment) == 1)
 	}
 	return false
 }

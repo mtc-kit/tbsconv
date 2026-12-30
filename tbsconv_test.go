@@ -1183,11 +1183,13 @@ func withKeyUsage(t *testing.T, extensionsField, extnValue []byte, critical bool
 	return b.BytesOrPanic()
 }
 
-func TestDummySubjectPublicKeyInfoForKeyEncipherment(t *testing.T) {
+func TestDummySubjectPublicKeyInfoForEncipherment(t *testing.T) {
 	tbs, entry := testElements(t)
 	var (
 		digitalSignature = []byte{0x03, 0x02, 0x07, 0x80}
 		keyEncipherment  = []byte{0x03, 0x02, 0x05, 0x20}
+		dataEncipherment = []byte{0x03, 0x02, 0x04, 0x10}
+		keyAgreement     = []byte{0x03, 0x02, 0x03, 0x08}
 		bothUsages       = []byte{0x03, 0x02, 0x05, 0xa0}
 		malformed        = []byte{0x04, 0x01, 0x20}
 		trailingData     = []byte{0x03, 0x02, 0x05, 0x20, 0x00}
@@ -1210,6 +1212,8 @@ func TestDummySubjectPublicKeyInfoForKeyEncipherment(t *testing.T) {
 	}{
 		{"digitalSignature", digitalSignature, true, dummyECDSASubjectPublicKeyInfo},
 		{"keyEncipherment", keyEncipherment, false, dummyRSASubjectPublicKeyInfo},
+		{"dataEncipherment", dataEncipherment, false, dummyRSASubjectPublicKeyInfo},
+		{"keyAgreement", keyAgreement, false, dummyECDSASubjectPublicKeyInfo},
 		{"critical digitalSignature and keyEncipherment", bothUsages, true, dummyRSASubjectPublicKeyInfo},
 		{"malformed keyUsage", malformed, false, dummyECDSASubjectPublicKeyInfo},
 		{"keyUsage with trailing data", trailingData, false, dummyECDSASubjectPublicKeyInfo},
