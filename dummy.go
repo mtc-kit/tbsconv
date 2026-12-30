@@ -19,7 +19,12 @@ var (
 	oidMLDSA65          = asn1.ObjectIdentifier{2, 16, 840, 1, 101, 3, 4, 3, 18}
 	oidMLDSA87          = asn1.ObjectIdentifier{2, 16, 840, 1, 101, 3, 4, 3, 19}
 	oidMTCProof         = asn1.ObjectIdentifier{1, 3, 6, 1, 5, 5, 7, 6, 67}
+	oidKeyUsage         = asn1.ObjectIdentifier{2, 5, 29, 15}
 )
+
+// keyUsageKeyEncipherment is the number of the keyEncipherment bit in the
+// KeyUsage BIT STRING (RFC 5280, Section 4.2.1.3).
+const keyUsageKeyEncipherment = 2
 
 // mtcProofAlgorithm is the id-alg-mtcProof AlgorithmIdentifier, whose
 // parameters must be omitted.
@@ -108,19 +113,51 @@ func buildDummySignatureAlgorithm() []byte {
 	return b.BytesOrPanic()
 }
 
-// dummySubjectPublicKeyInfo returns the dummy SubjectPublicKeyInfo for a
-// TBSCertificate converted from a log entry whose subjectPublicKeyAlgorithm is
-// the DER AlgorithmIdentifier algorithm: the RSA key for rsaEncryption or
-// id-RSASSA-PSS, and the ECDSA key for anything else.
-func dummySubjectPublicKeyInfo(algorithm []byte) []byte {
+// dummySubjectPublicKeyInfo returns the dummy SubjectPublicKeyInfo that
+// replaces a subject public key whose algorithm is the DER AlgorithmIdentifier
+// algorithm, in a TBSCertificate whose issuerUniqueID, subjectUniqueID and
+// extensions fields are trailer: the RSA key for rsaEncryption or
+// id-RSASSA-PSS, or if the keyUsage extension asserts keyEncipherment (which
+// only RSA keys support), and the ECDSA key for anything else.
+func dummySubjectPublicKeyInfo(algorithm, trailer []byte) []byte {
 	s := cryptobyte.String(algorithm)
 	var body cryptobyte.String
 	var oid asn1.ObjectIdentifier
 	if s.ReadASN1(&body, cbasn1.SEQUENCE) && body.ReadASN1ObjectIdentifier(&oid) &&
-		(oid.Equal(oidRSAEncryption) || oid.Equal(oidRSASSAPSS)) {
+		(oid.Equal(oidRSAEncryption) || oid.Equal(oidRSASSAPSS)) || assertsKeyEncipherment(trailer) {
 		return dummyRSASubjectPublicKeyInfo
 	}
 	return dummyECDSASubjectPublicKeyInfo
+}
+
+// assertsKeyEncipherment reports whether trailer, the issuerUniqueID,
+// subjectUniqueID and extensions fields of a TBSCertificate or
+// TBSCertificateLogEntry, has a keyUsage extension that asserts
+// keyEncipherment. A malformed keyUsage extension asserts nothing.
+func assertsKeyEncipherment(trailer []byte) bool {
+	s := cryptobyte.String(trailer)
+	var extensions, extensionsBody cryptobyte.String
+	if !s.SkipOptionalASN1(tagIssuerUniqueID) || !s.SkipOptionalASN1(tagSubjectUniqueID) ||
+		!s.ReadASN1(&extensions, tagExtensions) ||
+		!extensions.ReadASN1(&extensionsBody, cbasn1.SEQUENCE) {
+		return false
+	}
+	for !extensionsBody.Empty() {
+		var extension, extnValue cryptobyte.String
+		var oid asn1.ObjectIdentifier
+		var keyUsage asn1.BitString
+		if !extensionsBody.ReadASN1(&extension, cbasn1.SEQUENCE) || !extension.ReadASN1ObjectIdentifier(&oid) {
+			return false
+		}
+		if !oid.Equal(oidKeyUsage) {
+			continue
+		}
+		return extension.SkipOptionalASN1(cbasn1.BOOLEAN) &&
+			extension.ReadASN1(&extnValue, cbasn1.OCTET_STRING) &&
+			extnValue.ReadASN1BitString(&keyUsage) && extnValue.Empty() &&
+			keyUsage.At(keyUsageKeyEncipherment) == 1
+	}
+	return false
 }
 
 // isMLDSAAlgorithm reports whether the DER AlgorithmIdentifier algorithm is
