@@ -117,7 +117,7 @@ entry, err := tbsconv.TBSCertificateToLoggableTBSCertificateLogEntry(
 tbs, err := tbsconv.TBSCertificateLogEntryToLintableTBSCertificate(entry)
 
 // Merkle Tree Certificate (standalone or landmark-relative) -> TBSCertificate,
-// replacing an ML-DSA subject public key with a dummy P-384 key
+// replacing an ML-DSA subject public key with a dummy key
 tbs, err = tbsconv.MTCToLintableTBSCertificate(mtcDER, false)
 
 // The same, but keeping an ML-DSA subject public key
@@ -142,7 +142,7 @@ when you move data between the two.
 | `issuer`               | `issuer`                    | copied (must be the CA ID name)     | dummy BR-compliant CA name | dummy BR-compliant CA name                         |
 | `validity`             | `validity`                  | copied                              | copied                     | copied                                             |
 | `subject`              | `subject`                   | copied                              | copied                     | copied                                             |
-| `subjectPublicKeyInfo` | `subjectPublicKeyAlgorithm` | SPKI `algorithm`                    | dummy RSA or P-384 SPKI    | copied, or dummy P-384 if ML-DSA                   |
+| `subjectPublicKeyInfo` | `subjectPublicKeyAlgorithm` | SPKI `algorithm`                    | dummy RSA or P-384 SPKI    | copied, or dummy RSA or P-384 if ML-DSA            |
 |                        | `subjectPublicKeyInfoHash`  | SHA-256 of the DER SPKI             | (discarded)                | —                                                  |
 | `issuerUniqueID`       | `issuerUniqueID`            | copied                              | copied                     | copied                                             |
 | `subjectUniqueID`      | `subjectUniqueID`           | copied                              | copied                     | copied                                             |
@@ -164,8 +164,11 @@ The library copies fields byte for byte, so it never re-encodes them.
 * **Subject public key in a `TBSCertificate`.** A log entry carries only a hash
   of the key, so the library uses a dummy key that works with classic
   certificate linters. If the log entry's `subjectPublicKeyAlgorithm` is
-  `rsaEncryption` or `id-RSASSA-PSS`, the key is a 2048-bit `rsaEncryption` key
-  with exponent 65537. Otherwise, it is a P-384 `id-ecPublicKey` key. Both keys were
+  `rsaEncryption` or `id-RSASSA-PSS`, or if the `keyUsage` extension asserts
+  `keyEncipherment` or `dataEncipherment` (which only RSA keys support), the
+  key is a 2048-bit
+  `rsaEncryption` key with exponent 65537. Otherwise, it is a P-384
+  `id-ecPublicKey` key. Both keys were
   generated randomly for this library and their private keys were discarded,
   so they pass linters that check for weak or compromised keys, such as those
   integrated by [pkimetal](https://github.com/pkimetal/pkimetal). The original
@@ -176,7 +179,9 @@ The library copies fields byte for byte, so it never re-encodes them.
   ML-DSA-44, ML-DSA-65 or ML-DSA-87 key. The MTC draft does not restrict key
   algorithms, but these are the ones that the draft Chrome Quantum-resistant
   Root Program (CQRP) policy allows for MTCs, and classic linters do not
-  support them. Such a key is replaced by the dummy P-384 key described above,
+  support them. Such a key is replaced by the dummy key described above (the
+  P-384 key, unless `keyUsage` asserts `keyEncipherment` or
+  `dataEncipherment`),
   unless `preservePQCKeys` is true (`-preserve-pqc` on the command line), for
   linters that can check ML-DSA keys.
 * **Subject key identifier in a `TBSCertificate` converted from an MTC.** When

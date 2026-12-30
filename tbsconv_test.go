@@ -1152,3 +1152,101 @@ func TestTBSCertificateToDummyKeyTBSCertificate(t *testing.T) {
 		t.Errorf("got error %v, want %v", err, errMalformedTBSCertificate)
 	}
 }
+
+// withKeyUsage returns the extensions field of a test TBSCertificate or log
+// entry with its keyUsage extension's extnValue replaced, and marked critical
+// if critical is true.
+func withKeyUsage(t *testing.T, extensionsField, extnValue []byte, critical bool) []byte {
+	t.Helper()
+	s := cryptobyte.String(extensionsField)
+	var extensions cryptobyte.String
+	if !s.ReadASN1(&extensions, tagExtensions) {
+		t.Fatal("cannot parse test extensions")
+	}
+	var b cryptobyte.Builder
+	b.AddASN1(tagExtensions, func(b *cryptobyte.Builder) {
+		b.AddASN1(cbasn1.SEQUENCE, func(b *cryptobyte.Builder) {
+			for _, ext := range elements(t, extensions) {
+				if fields := elements(t, ext); !bytes.Equal(fields[0], []byte{0x06, 0x03, 0x55, 0x1d, 0x0f}) {
+					b.AddBytes(ext)
+				}
+			}
+			b.AddASN1(cbasn1.SEQUENCE, func(b *cryptobyte.Builder) {
+				b.AddASN1ObjectIdentifier(oidKeyUsage)
+				if critical {
+					b.AddASN1Boolean(true)
+				}
+				b.AddASN1OctetString(extnValue)
+			})
+		})
+	})
+	return b.BytesOrPanic()
+}
+
+func TestDummySubjectPublicKeyInfoForEncipherment(t *testing.T) {
+	tbs, entry := testElements(t)
+	var (
+		digitalSignature = []byte{0x03, 0x02, 0x07, 0x80}
+		keyEncipherment  = []byte{0x03, 0x02, 0x05, 0x20}
+		dataEncipherment = []byte{0x03, 0x02, 0x04, 0x10}
+		keyAgreement     = []byte{0x03, 0x02, 0x03, 0x08}
+		bothUsages       = []byte{0x03, 0x02, 0x05, 0xa0}
+		malformed        = []byte{0x04, 0x01, 0x20}
+		trailingData     = []byte{0x03, 0x02, 0x05, 0x20, 0x00}
+		mldsa44SPKI      = func() []byte {
+			var b cryptobyte.Builder
+			b.AddASN1(cbasn1.SEQUENCE, func(b *cryptobyte.Builder) {
+				b.AddASN1(cbasn1.SEQUENCE, func(b *cryptobyte.Builder) {
+					b.AddASN1ObjectIdentifier(oidMLDSA44)
+				})
+				b.AddASN1BitString(make([]byte, 1312))
+			})
+			return b.BytesOrPanic()
+		}()
+	)
+	tests := []struct {
+		name      string
+		keyUsage  []byte
+		critical  bool
+		wantDummy []byte
+	}{
+		{"digitalSignature", digitalSignature, true, dummyECDSASubjectPublicKeyInfo},
+		{"keyEncipherment", keyEncipherment, false, dummyRSASubjectPublicKeyInfo},
+		{"dataEncipherment", dataEncipherment, false, dummyRSASubjectPublicKeyInfo},
+		{"keyAgreement", keyAgreement, false, dummyECDSASubjectPublicKeyInfo},
+		{"critical digitalSignature and keyEncipherment", bothUsages, true, dummyRSASubjectPublicKeyInfo},
+		{"malformed keyUsage", malformed, false, dummyECDSASubjectPublicKeyInfo},
+		{"keyUsage with trailing data", trailingData, false, dummyECDSASubjectPublicKeyInfo},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			// A log entry whose subjectPublicKeyAlgorithm is id-ecPublicKey.
+			got, err := TBSCertificateLogEntryToLintableTBSCertificate(splice(entry, 6, withKeyUsage(t, entry[6], test.keyUsage, test.critical)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if spki := elements(t, got)[6]; !bytes.Equal(spki, test.wantDummy) {
+				t.Errorf("log entry: subjectPublicKeyInfo = %x, want %x", spki, test.wantDummy)
+			}
+
+			// An MTC with an ML-DSA key.
+			extensions := withKeyUsage(t, tbs[7], test.keyUsage, test.critical)
+			got, err = MTCToLintableTBSCertificate(newTestMTC(t, append(append([][]byte{}, tbs[:7]...), extensions), mldsa44SPKI), false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if spki := elements(t, got)[6]; !bytes.Equal(spki, test.wantDummy) {
+				t.Errorf("MTC: subjectPublicKeyInfo = %x, want %x", spki, test.wantDummy)
+			}
+
+			// A TBSCertificate with an ML-DSA key.
+			got, err = TBSCertificateToDummyKeyTBSCertificate(sequence(tbs[0], tbs[1], tbs[2], tbs[3], tbs[4], tbs[5], mldsa44SPKI, extensions))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if spki := elements(t, got)[6]; !bytes.Equal(spki, test.wantDummy) {
+				t.Errorf("TBSCertificate: subjectPublicKeyInfo = %x, want %x", spki, test.wantDummy)
+			}
+		})
+	}
+}

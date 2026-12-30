@@ -41,7 +41,8 @@
 //     converting to a TBSCertificateLogEntry. As the log entry only has the
 //     hash, converting to a TBSCertificate yields a dummy public key: a
 //     2048-bit RSA key if the subjectPublicKeyAlgorithm is rsaEncryption or
-//     id-RSASSA-PSS, or a P-384 key otherwise. Both keys were generated
+//     id-RSASSA-PSS, or if the keyUsage extension asserts keyEncipherment or
+//     dataEncipherment (which only RSA keys support), or a P-384 key otherwise. Both keys were generated
 //     randomly and their private keys discarded, so they pass linters that
 //     check for weak or known keys.
 //   - issuer is copied when converting to a TBSCertificateLogEntry, and must
@@ -222,7 +223,7 @@ func TBSCertificateToDummyKeyTBSCertificate(tbsCertificate []byte) ([]byte, erro
 	if err != nil {
 		return nil, err
 	}
-	spki := dummySubjectPublicKeyInfo(f.spkiAlgorithm)
+	spki := dummySubjectPublicKeyInfo(f.spkiAlgorithm, f.trailer)
 	trailer := replaceSubjectKeyIdentifier(f.trailer, f.spki, spki)
 	var b cryptobyte.Builder
 	b.AddASN1(cbasn1.SEQUENCE, func(b *cryptobyte.Builder) {
@@ -283,8 +284,9 @@ func TBSCertificateLogEntryToLintableTBSCertificate(logEntry []byte) ([]byte, er
 // If preservePQCKeys is false, an ML-DSA-44, ML-DSA-65 or ML-DSA-87 key, the
 // algorithms that the draft Chrome Quantum-resistant Root Program (CQRP)
 // policy allows for MTCs and that classic linters do not support, is replaced
-// by the dummy P-384 key, as in
-// [TBSCertificateLogEntryToLintableTBSCertificate]. If preservePQCKeys is
+// by a dummy key chosen as in
+// [TBSCertificateLogEntryToLintableTBSCertificate] (the P-384 key, unless the
+// keyUsage extension asserts keyEncipherment or dataEncipherment). If preservePQCKeys is
 // true, such a key is kept too, for linters that can check it.
 //
 // If an ML-DSA key is replaced and the certificate has a subjectKeyIdentifier
@@ -370,7 +372,7 @@ func toTBSCertificate(logEntry, spki, replacedSPKI []byte) ([]byte, error) {
 	serial[0] = serial[0]&0x7f | 0x40
 
 	if spki == nil {
-		spki = dummySubjectPublicKeyInfo(spkiAlgorithm)
+		spki = dummySubjectPublicKeyInfo(spkiAlgorithm, trailer)
 		if replacedSPKI != nil {
 			trailer = replaceSubjectKeyIdentifier(trailer, replacedSPKI, spki)
 		}
